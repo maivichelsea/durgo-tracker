@@ -28,6 +28,19 @@
   --warn-bg: #fbf3db;
   --orange: #d9730d;
   --orange-text: #a35a0c;
+  --ok-text: #2f6043;
+  --danger-text: #a3302b;
+  --accent-text: #1a69b8;
+  --accent-partial: #7fb3ec;
+
+  /* Sobre fondos de tinta (botón principal, chip elegido) y superficies translúcidas */
+  --on-text: #ffffff;
+  --text-hover: #2b2a25;
+  --glass: rgba(255, 255, 255, 0.92);
+  --scrim: rgba(15, 15, 15, 0.28);
+  --toast-bg: #2f2e2a;
+
+  color-scheme: light;
 
   /* Colores por materia: fondo / texto / punto */
   --c0-bg: #faebdd; --c0-fg: #8a4b0f; --c0-dot: #d9730d;
@@ -62,6 +75,62 @@
 
   --btn-h: 50px;
   --tap: 44px;
+}
+
+/*
+ * Modo oscuro con la paleta de Notion. Se aplica si la persona lo elige (data-theme="dark")
+ * o si sigue al sistema y el sistema está en oscuro.
+ */
+:root[data-theme='dark'] {
+  --text: rgba(255, 255, 255, 0.81);
+  --text-2: #9b9b9b;
+  --text-3: #6f6f6f;
+
+  --bg: #191919;
+  --bg-soft: #252525;
+  --bg-side: #202020;
+  --track: #2f2f2f;
+
+  --border: #373737;
+  --line: #2a2a2a;
+
+  --accent: #2383e2;
+  --accent-soft: #1b2b3c;
+  --accent-text: #5aa9ec;
+  --accent-partial: #1f4f7d;
+  --ok: #529e72;
+  --ok-bg: #243d30;
+  --ok-text: #7cc39a;
+  --danger: #df5452;
+  --danger-bg: #522e2a;
+  --danger-line: #df5452;
+  --danger-text: #f08a86;
+  --warn: #ca984d;
+  --warn-bg: #564328;
+  --orange: #c77d48;
+  --orange-text: #d9915c;
+
+  /* Notion oscuro: fondo / texto / punto */
+  --c0-bg: #5c3b23; --c0-fg: #e3a66f; --c0-dot: #c77d48;
+  --c1-bg: #4e2c3c; --c1-fg: #e58bb8; --c1-dot: #d15796;
+  --c2-bg: #3c2d49; --c2-fg: #c29be8; --c2-dot: #9d68d3;
+  --c3-bg: #143a4e; --c3-fg: #6ec0ea; --c3-dot: #379ad3;
+  --c4-bg: #4a3228; --c4-fg: #d4a691; --c4-dot: #ba856f;
+  --c5-bg: #243d30; --c5-fg: #7cc39a; --c5-dot: #529e72;
+  --c6-bg: #564328; --c6-fg: #e3b873; --c6-dot: #ca984d;
+  --c7-bg: #2f2f2f; --c7-fg: #b4b4b4; --c7-dot: #9b9b9b;
+
+  --on-text: #191919;
+  --text-hover: #ffffff;
+  --glass: rgba(25, 25, 25, 0.9);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --toast-bg: #373737;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 20px 50px -12px rgba(0, 0, 0, 0.6);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -6px rgba(0, 0, 0, 0.5);
+  --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.04);
+
+  color-scheme: dark;
 }
 
 @media (min-width: 768px) {

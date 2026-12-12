@@ -30,15 +30,20 @@ create table if not exists public.movements (
   id          uuid primary key,
   user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
   card_id     uuid not null,
-  kind        text not null check (kind in ('expense', 'income', 'payment')),
-  amount      bigint not null check (amount >= 0),
+  kind        text not null check (kind in ('expense', 'income', 'payment', 'refund', 'adjust', 'transfer')),
+  amount      bigint not null,  -- solo ajustes y transferencias llevan signo (ver restricción abajo)
   description text not null default '',
+  category    text,  -- id de categoría (ver src/data/categories.ts); null si no tiene
+  link_id     uuid,  -- une las partes de una transferencia
   date        date not null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   deleted     boolean not null default false,
   synced_at   timestamptz not null default now()
 );
+
+alter table public.movements drop constraint if exists movements_amount_check;
+alter table public.movements add constraint movements_amount_check check (kind in ('adjust', 'transfer') or amount >= 0);
 
 create index if not exists cards_user_synced on public.cards (user_id, synced_at);
 create index if not exists movements_user_synced on public.movements (user_id, synced_at);
@@ -114,5 +119,42 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'movements') then
     alter publication supabase_realtime add table public.movements;
+  end if;
+end $$;
+
+-- ───────── Categorías creadas por la persona ─────────
+create table if not exists public.categories (
+  id          uuid primary key,
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind        text not null check (kind in ('expense', 'income')),
+  label       text not null check (char_length(label) between 1 and 40),
+  icon        text not null default 'tag',
+  tone        smallint not null default 7 check (tone between 0 and 7),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  deleted     boolean not null default false,
+  synced_at   timestamptz not null default now()
+);
+
+create index if not exists categories_user_synced on public.categories (user_id, synced_at);
+
+drop trigger if exists categories_touch on public.categories;
+create trigger categories_touch before insert or update on public.categories
+  for each row execute function public.touch_synced_at();
+
+revoke all on public.categories from anon;
+grant select, insert, update, delete on public.categories to authenticated;
+
+alter table public.categories enable row level security;
+drop policy if exists "categories: dueño" on public.categories;
+create policy "categories: dueño" on public.categories
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'categories') then
+    alter publication supabase_realtime add table public.categories;
   end if;
 end $$;

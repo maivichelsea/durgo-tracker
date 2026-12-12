@@ -108,7 +108,7 @@ svg {
   padding: 10px 14px;
   border-radius: var(--r-sm);
   background: var(--text);
-  color: #fff;
+  color: var(--on-text);
   text-decoration: none;
   transition: top var(--t-fast) var(--ease);
 }

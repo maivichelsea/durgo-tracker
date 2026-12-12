@@ -56,7 +56,7 @@
   height: 42px;
   border-radius: 50%;
   background: var(--text);
-  color: #fff;
+  color: var(--on-text);
   font-family: var(--font-title);
   font-size: 18px;
   font-weight: 600;

@@ -21,7 +21,7 @@ body {
   height: calc(60px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) 16px 0 20px;
   border-bottom: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--glass);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }

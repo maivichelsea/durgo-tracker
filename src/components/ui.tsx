@@ -113,6 +113,9 @@ export function Chip({ selected, className = '', children, type = 'button', ...r
 
 // ───────────── Modal y hoja inferior ─────────────
 
+/** Hojas abiertas, de abajo arriba: solo la de encima responde a Escape y Tab (permite abrir una sobre otra). */
+const overlayStack: object[] = [];
+
 function useOverlay(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -122,7 +125,10 @@ function useOverlay(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
+    const token = {};
+    overlayStack.push(token);
     const onKey = (e: KeyboardEvent) => {
+      if (overlayStack[overlayStack.length - 1] !== token) return;
       if (e.key === 'Escape') closeRef.current();
       if (e.key === 'Tab' && ref.current) {
         const focusables = ref.current.querySelectorAll<HTMLElement>(
@@ -149,6 +155,7 @@ function useOverlay(open: boolean, onClose: () => void) {
     });
     return () => {
       document.removeEventListener('keydown', onKey);
+      overlayStack.splice(overlayStack.indexOf(token), 1);
       document.body.style.overflow = overflow;
       previous?.focus?.();
     };

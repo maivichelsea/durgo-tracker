@@ -1,8 +1,19 @@
 import { create } from 'zustand';
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
-import type { Card, Movement } from '../data/types';
+import type { Card, CustomCategory, Movement } from '../data/types';
 import { EMPTY_SYNC, useStore, type SyncMeta, type Table } from '../store/useStore';
-import { cardToRow, movementToRow, rowToCard, rowToMovement, shouldApply, type CardRow, type MovementRow } from './rows';
+import {
+  cardToRow,
+  categoryToRow,
+  movementToRow,
+  rowToCard,
+  rowToCategory,
+  rowToMovement,
+  shouldApply,
+  type CardRow,
+  type CategoryRow,
+  type MovementRow,
+} from './rows';
 import { PHOTO_BUCKET, supabase } from './supabase';
 
 export type SyncStatus = 'off' | 'syncing' | 'synced' | 'offline' | 'error';
@@ -40,7 +51,10 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 
 function friendly(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+  if (/categories/i.test(msg) && /does not exist|could not find the table/i.test(msg)) return 'Falta actualizar Supabase para tus categorías (supabase/migrations/003_categorias.sql).';
   if (/relation .* does not exist|could not find the table/i.test(msg)) return 'Falta crear las tablas en Supabase (supabase/schema.sql).';
+  if (/category|link_id/i.test(msg) && /column|schema cache/i.test(msg)) return 'Falta actualizar Supabase (supabase/migrations/003_categorias.sql).';
+  if (/violates check constraint/i.test(msg)) return 'Falta actualizar Supabase para los tipos nuevos (supabase/migrations/003_categorias.sql).';
   if (/bucket not found/i.test(msg)) return 'Falta crear el espacio de fotos en Supabase (supabase/schema.sql).';
   return msg;
 }
@@ -79,15 +93,22 @@ async function push(userId: string) {
   }
 
   // Foto instantánea de lo que se sube, para no borrar de "pendientes" algo editado durante la subida.
-  const { cards, movements } = getStore();
+  const { cards, movements, categories } = getStore();
   const snapshot = new Map<string, string>();
   const cardRows: CardRow[] = [];
   const movementRows: MovementRow[] = [];
+  const categoryRows: CategoryRow[] = [];
   for (const [id, table] of dirtyIds) {
     if (table === 'cards') {
       const c = cards.find((x) => x.id === id);
       if (c && (!c.photo || c.photoPath)) {
         cardRows.push(cardToRow(c));
+        snapshot.set(id, c.updatedAt);
+      }
+    } else if (table === 'categories') {
+      const c = categories.find((x) => x.id === id);
+      if (c) {
+        categoryRows.push(categoryToRow(c));
         snapshot.set(id, c.updatedAt);
       }
     } else {
@@ -99,6 +120,11 @@ async function push(userId: string) {
     }
   }
 
+  // Categorías antes que movimientos (un movimiento puede apuntar a una categoría nueva).
+  for (let i = 0; i < categoryRows.length; i += PAGE) {
+    const { error } = await supabase.from('categories').upsert(categoryRows.slice(i, i + PAGE));
+    if (error) throw error;
+  }
   for (let i = 0; i < cardRows.length; i += PAGE) {
     const { error } = await supabase.from('cards').upsert(cardRows.slice(i, i + PAGE));
     if (error) throw error;
@@ -110,7 +136,7 @@ async function push(userId: string) {
 
   // Borrados: se marcan en la nube para que los otros dispositivos también los quiten.
   const doneTombs: string[] = [];
-  for (const table of ['cards', 'movements'] as Table[]) {
+  for (const table of ['cards', 'movements', 'categories'] as Table[]) {
     const group = tombs.filter(([, t]) => t.table === table);
     // Se agrupan por hora del borrado (al borrar una tarjeta, todos sus movimientos comparten hora).
     const byAt = new Map<string, string[]>();
@@ -129,7 +155,7 @@ async function push(userId: string) {
     const dirty = { ...m.dirty };
     const s = getStore();
     for (const [id, at] of snapshot) {
-      const cur = dirty[id] === 'cards' ? s.cards.find((c) => c.id === id) : s.movements.find((x) => x.id === id);
+      const cur = dirty[id] === 'cards' ? s.cards.find((c) => c.id === id) : dirty[id] === 'categories' ? s.categories.find((c) => c.id === id) : s.movements.find((x) => x.id === id);
       if (!cur || cur.updatedAt === at) delete dirty[id];
     }
     const tombstones = { ...m.tombstones };
@@ -162,11 +188,12 @@ async function downloadPhoto(path: string): Promise<string | null> {
 
 async function pull() {
   const { cursors } = getStore().sync;
-  const [cardRows, movementRows] = await Promise.all([
+  const [cardRows, movementRows, categoryRows] = await Promise.all([
     fetchSince<CardRow>('cards', cursors.cards),
     fetchSince<MovementRow>('movements', cursors.movements),
+    fetchSince<CategoryRow>('categories', cursors.categories ?? null),
   ]);
-  if (!cardRows.length && !movementRows.length) return;
+  if (!cardRows.length && !movementRows.length && !categoryRows.length) return;
 
   // Fotos nuevas: se bajan antes de tocar el estado para aplicarlo todo de una vez.
   const photos = new Map<string, string | null>();
@@ -180,6 +207,7 @@ async function pull() {
   useStore.setState((s) => {
     const cards = new Map(s.cards.map((c) => [c.id, c]));
     const movements = new Map(s.movements.map((m) => [m.id, m]));
+    const categories = new Map(s.categories.map((c) => [c.id, c]));
     const dirty = { ...s.sync.dirty };
     const tombstones = { ...s.sync.tombstones };
 
@@ -205,16 +233,22 @@ async function pull() {
       return rowToCard({ ...r, photo_path: photo ? r.photo_path : null }, photo);
     });
     apply<Movement, MovementRow>(movementRows, movements, (r) => rowToMovement(r));
+    apply<CustomCategory, CategoryRow>(categoryRows, categories, (r) => rowToCategory(r));
 
     const last = (rows: { synced_at?: string }[], prev: string | null) => rows[rows.length - 1]?.synced_at ?? prev;
     return {
       cards: [...cards.values()],
       movements: [...movements.values()],
+      categories: [...categories.values()],
       sync: {
         ...s.sync,
         dirty,
         tombstones,
-        cursors: { cards: last(cardRows, s.sync.cursors.cards), movements: last(movementRows, s.sync.cursors.movements) },
+        cursors: {
+          cards: last(cardRows, s.sync.cursors.cards),
+          movements: last(movementRows, s.sync.cursors.movements),
+          categories: last(categoryRows, s.sync.cursors.categories ?? null),
+        },
       },
     };
   });
@@ -265,6 +299,7 @@ function listen(userId: string) {
     .channel(`durgo-${userId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cards', filter: `user_id=eq.${userId}` }, () => scheduleSync(400))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'movements', filter: `user_id=eq.${userId}` }, () => scheduleSync(400))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `user_id=eq.${userId}` }, () => scheduleSync(400))
     .subscribe();
 }
 
@@ -293,16 +328,17 @@ async function onSession(session: Session | null) {
   useSync.setState({ user, ready: true });
   if (prev?.id === user.id) return;
 
-  const { sync, cards, movements } = useStore.getState();
+  const { sync, cards, movements, categories } = useStore.getState();
   if (sync.userId !== user.id) {
     if (sync.userId) {
       // Los datos de este dispositivo eran de otra cuenta: empezar limpio y bajar los de esta.
-      useStore.setState({ cards: [], movements: [], sync: { ...EMPTY_SYNC, userId: user.id } });
+      useStore.setState({ cards: [], movements: [], categories: [], sync: { ...EMPTY_SYNC, userId: user.id } });
     } else {
       // Primera vez con cuenta: lo que ya había aquí se sube completo.
       const dirty: SyncMeta['dirty'] = {};
       for (const c of cards) dirty[c.id] = 'cards';
       for (const m of movements) dirty[m.id] = 'movements';
+      for (const c of categories) dirty[c.id] = 'categories';
       useStore.setState({ cards: cards.map((c) => ({ ...c, photoPath: null })), sync: { ...EMPTY_SYNC, userId: user.id, dirty } });
     }
   }
@@ -355,7 +391,7 @@ export async function signOut(force = false): Promise<number> {
   const left = pendingCount();
   if (left && !force) return left;
   await supabase.auth.signOut();
-  useStore.setState({ cards: [], movements: [], sync: EMPTY_SYNC });
+  useStore.setState({ cards: [], movements: [], categories: [], sync: EMPTY_SYNC });
   return 0;
 }
 

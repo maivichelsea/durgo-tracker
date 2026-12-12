@@ -50,18 +50,44 @@ export interface Card {
   photoPath: string | null;
 }
 
-export type MovementKind = 'expense' | 'income' | 'payment';
+/**
+ * expense: compra o gasto. income: ingreso (en crédito, abono).
+ * payment: en crédito, pago a la tarjeta; en una cuenta, salida para pagar una tarjeta (no es gasto).
+ * refund: devolución de una compra. adjust: corrección del saldo; su `amount` lleva signo.
+ * transfer: una pata de una transferencia entre tus tarjetas/cuentas; `amount` con signo:
+ *   − sale dinero de esta tarjeta/cuenta, + entra (en crédito, entrar baja la deuda).
+ * La interfaz solo ofrece Gasto, Ingreso y Transferencia; payment/adjust siguen por compatibilidad.
+ */
+export type MovementKind = 'expense' | 'income' | 'payment' | 'refund' | 'adjust' | 'transfer';
 
 export interface Movement {
   id: string;
   cardId: string;
   /** expense: compra o gasto. income: ingreso o abono. payment: pago a la tarjeta de crédito. */
   kind: MovementKind;
-  /** Siempre positivo; el signo lo da `kind`. */
+  /** Id de categoría (ver data/categories.ts) o null si no tiene. */
+  category: string | null;
+  /** Une los movimientos de una misma transferencia (origen, destino y comisión). */
+  linkId: string | null;
+  /** Positivo; el signo lo da `kind`. En `adjust` y `transfer` lleva signo (ver MovementKind). */
   amount: number;
   description: string;
   /** Fecha local YYYY-MM-DD. */
   date: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Categoría creada por la persona. Se guarda su id (uuid) en Movement.category. */
+export interface CustomCategory {
+  id: string;
+  /** Gasto (también sirve para devoluciones) o ingreso. */
+  kind: 'expense' | 'income';
+  label: string;
+  /** Nombre de un ícono de components/Icon. */
+  icon: string;
+  /** Tono pastel 0-7 (tokens --cN-*). */
+  tone: number;
   createdAt: string;
   updatedAt: string;
 }

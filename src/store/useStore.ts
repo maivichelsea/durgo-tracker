@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { del, get, set } from 'idb-keyval';
-import type { Card, Movement } from '../data/types';
-import { baseForTarget } from '../lib/finance';
+import type { Card, CustomCategory, Movement } from '../data/types';
+import { today } from '../lib/dates';
+import { baseForTarget, currentBalance } from '../lib/finance';
 
 /**
  * Los datos viven primero en IndexedDB del dispositivo (funciona sin internet; las fotos no caben
@@ -26,7 +27,7 @@ export function uid(): string {
 
 const now = () => new Date().toISOString();
 
-export type Table = 'cards' | 'movements';
+export type Table = 'cards' | 'movements' | 'categories';
 
 export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt' | 'order' | 'baseBalance' | 'photoPath'> & {
   /** Saldo actual que escribió la persona (en crédito: deuda actual). */
@@ -34,6 +35,8 @@ export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt' | 'order' | 
 };
 
 export type MovementInput = Omit<Movement, 'id' | 'createdAt' | 'updatedAt'>;
+
+export type CategoryInput = Omit<CustomCategory, 'id' | 'createdAt' | 'updatedAt'>;
 
 export interface SyncMeta {
   /** Usuario de la nube dueño de estos datos locales. null = datos solo locales. */
@@ -46,23 +49,34 @@ export interface SyncMeta {
   cursors: Record<Table, string | null>;
 }
 
-export const EMPTY_SYNC: SyncMeta = { userId: null, dirty: {}, tombstones: {}, cursors: { cards: null, movements: null } };
+export const EMPTY_SYNC: SyncMeta = { userId: null, dirty: {}, tombstones: {}, cursors: { cards: null, movements: null, categories: null } };
 
 interface State {
   cards: Card[];
   movements: Movement[];
+  /** Categorías creadas por la persona. */
+  categories: CustomCategory[];
   hydrated: boolean;
   /** Último día (YYYY-MM-DD) en que se mostró una notificación del sistema. */
   lastNotified: string | null;
   sync: SyncMeta;
 
   addCard: (input: CardInput) => string;
+  /** Si cambia el saldo (sin cambiar el tipo), se registra un ajuste con la diferencia en vez de reescribir el historial. */
   updateCard: (id: string, input: CardInput) => void;
   removeCard: (id: string) => void;
   moveCard: (id: string, dir: -1 | 1) => void;
-  addMovement: (input: MovementInput) => void;
+  addMovement: (input: MovementInput) => string;
   updateMovement: (id: string, input: MovementInput) => void;
-  removeMovement: (id: string) => void;
+  /** Elimina el movimiento y, si es parte de una transferencia, todas sus partes. Devuelve lo eliminado (para deshacer). */
+  removeMovement: (id: string) => Movement[];
+  /** Deshace una eliminación: vuelve a crear los movimientos con el mismo id (sin duplicarlos al sincronizar). */
+  restoreMovements: (ms: Movement[]) => void;
+  addCategory: (input: CategoryInput) => string;
+  updateCategory: (id: string, input: CategoryInput) => void;
+  /** Elimina la categoría y deja sin categoría sus movimientos. Devuelve lo necesario para deshacer. */
+  removeCategory: (id: string) => { category: CustomCategory; movementIds: string[] } | null;
+  restoreCategory: (category: CustomCategory, movementIds: string[]) => void;
   setLastNotified: (day: string) => void;
 }
 
@@ -76,6 +90,7 @@ export const useStore = create<State>()(
     (setState, getState) => ({
       cards: [],
       movements: [],
+      categories: [],
       hydrated: false,
       lastNotified: null,
       sync: EMPTY_SYNC,
@@ -89,17 +104,39 @@ export const useStore = create<State>()(
         return id;
       },
       updateCard: (id, { balance, ...input }) =>
-        setState((s) => ({
-          cards: s.cards.map((c) => {
-            if (c.id !== id) return c;
-            const next = { ...c, ...input, updatedAt: now() };
-            // Foto nueva o quitada: hay que subirla (o dejar de apuntar a la vieja).
-            if (input.photo !== c.photo) next.photoPath = null;
-            // Si cambia el tipo, el sentido de los movimientos cambia: recalcular sobre la tarjeta nueva.
-            return { ...next, baseBalance: baseForTarget(next, s.movements, balance) };
-          }),
-          sync: markDirty(s, [[id, 'cards']]),
-        })),
+        setState((s) => {
+          const c = s.cards.find((x) => x.id === id);
+          if (!c) return s;
+          const t = now();
+          const next: Card = { ...c, ...input, updatedAt: t };
+          // Foto nueva o quitada: hay que subirla (o dejar de apuntar a la vieja).
+          if (input.photo !== c.photo) next.photoPath = null;
+          let movements = s.movements;
+          const entries: [string, Table][] = [[id, 'cards']];
+          if (input.kind !== c.kind) {
+            // Cambió el tipo: el sentido de los movimientos cambia, así que se recalcula la base.
+            next.baseBalance = baseForTarget(next, s.movements, balance);
+          } else {
+            const diff = Math.round(balance - currentBalance(c, s.movements));
+            if (diff !== 0) {
+              const adj: Movement = {
+                id: uid(),
+                cardId: id,
+                kind: 'adjust',
+                amount: diff,
+                description: 'Ajuste de saldo',
+                category: null,
+                linkId: null,
+                date: today(),
+                createdAt: t,
+                updatedAt: t,
+              };
+              movements = [...s.movements, adj];
+              entries.push([adj.id, 'movements']);
+            }
+          }
+          return { cards: s.cards.map((x) => (x.id === id ? next : x)), movements, sync: markDirty(s, entries) };
+        }),
       removeCard: (id) =>
         setState((s) => {
           const at = now();
@@ -129,39 +166,117 @@ export const useStore = create<State>()(
           return { cards, sync: markDirty(s, cards.filter((c) => c.updatedAt === t).map((c) => [c.id, 'cards'])) };
         }),
 
-      addMovement: (input) =>
-        setState((s) => {
-          const id = uid();
-          const t = now();
-          return { movements: [...s.movements, { ...input, id, createdAt: t, updatedAt: t }], sync: markDirty(s, [[id, 'movements']]) };
-        }),
+      addMovement: (input) => {
+        const id = uid();
+        const t = now();
+        setState((s) => ({ movements: [...s.movements, { ...input, id, createdAt: t, updatedAt: t }], sync: markDirty(s, [[id, 'movements']]) }));
+        return id;
+      },
       updateMovement: (id, input) =>
         setState((s) => ({
           movements: s.movements.map((m) => (m.id === id ? { ...m, ...input, updatedAt: now() } : m)),
           sync: markDirty(s, [[id, 'movements']]),
         })),
-      removeMovement: (id) =>
+      removeMovement: (id) => {
+        const target = getState().movements.find((m) => m.id === id);
+        if (!target) return [];
+        const gone = target.linkId ? getState().movements.filter((m) => m.linkId === target.linkId) : [target];
         setState((s) => {
+          const at = now();
+          const dirty = { ...s.sync.dirty };
+          const tombstones = { ...s.sync.tombstones };
+          for (const m of gone) {
+            delete dirty[m.id];
+            tombstones[m.id] = { table: 'movements', at };
+          }
+          const ids = new Set(gone.map((m) => m.id));
+          return { movements: s.movements.filter((m) => !ids.has(m.id)), sync: { ...s.sync, dirty, tombstones } };
+        });
+        return gone;
+      },
+      restoreMovements: (ms) =>
+        setState((s) => {
+          const t = now();
+          const back = ms.filter((m) => !s.movements.some((x) => x.id === m.id) && s.cards.some((c) => c.id === m.cardId));
+          if (!back.length) return s;
+          const tombstones = { ...s.sync.tombstones };
+          const dirty = { ...s.sync.dirty };
+          for (const m of back) {
+            delete tombstones[m.id];
+            dirty[m.id] = 'movements';
+          }
+          return { movements: [...s.movements, ...back.map((m) => ({ ...m, updatedAt: t }))], sync: { ...s.sync, tombstones, dirty } };
+        }),
+      addCategory: (input) => {
+        const id = uid();
+        const t = now();
+        setState((s) => ({ categories: [...s.categories, { ...input, id, createdAt: t, updatedAt: t }], sync: markDirty(s, [[id, 'categories']]) }));
+        return id;
+      },
+      updateCategory: (id, input) =>
+        setState((s) => ({
+          categories: s.categories.map((c) => (c.id === id ? { ...c, ...input, updatedAt: now() } : c)),
+          sync: markDirty(s, [[id, 'categories']]),
+        })),
+      removeCategory: (id) => {
+        const category = getState().categories.find((c) => c.id === id);
+        if (!category) return null;
+        const movementIds = getState().movements.filter((m) => m.category === id).map((m) => m.id);
+        setState((s) => {
+          const t = now();
+          const ids = new Set(movementIds);
           const dirty = { ...s.sync.dirty };
           delete dirty[id];
+          for (const mid of movementIds) dirty[mid] = 'movements';
           return {
-            movements: s.movements.filter((m) => m.id !== id),
-            sync: { ...s.sync, dirty, tombstones: { ...s.sync.tombstones, [id]: { table: 'movements', at: now() } } },
+            categories: s.categories.filter((c) => c.id !== id),
+            movements: s.movements.map((m) => (ids.has(m.id) ? { ...m, category: null, updatedAt: t } : m)),
+            sync: { ...s.sync, dirty, tombstones: { ...s.sync.tombstones, [id]: { table: 'categories', at: t } } },
           };
+        });
+        return { category, movementIds };
+      },
+      restoreCategory: (category, movementIds) =>
+        setState((s) => {
+          if (s.categories.some((c) => c.id === category.id)) return s;
+          const t = now();
+          const ids = new Set(movementIds);
+          const tombstones = { ...s.sync.tombstones };
+          delete tombstones[category.id];
+          const dirty: SyncMeta['dirty'] = { ...s.sync.dirty, [category.id]: 'categories' };
+          // Solo se devuelve la categoría a los movimientos que siguen sin una.
+          const movements = s.movements.map((m) => {
+            if (!ids.has(m.id) || m.category) return m;
+            dirty[m.id] = 'movements';
+            return { ...m, category: category.id, updatedAt: t };
+          });
+          return { categories: [...s.categories, { ...category, updatedAt: t }], movements, sync: { ...s.sync, dirty, tombstones } };
         }),
       setLastNotified: (day) => setState({ lastNotified: day }),
     }),
     {
       name: 'durgo',
-      version: 2,
+      version: 5,
       storage: createJSONStorage(() => idbStorage),
-      partialize: ({ cards, movements, lastNotified, sync }) => ({ cards, movements, lastNotified, sync }),
+      partialize: ({ cards, movements, categories, lastNotified, sync }) => ({ cards, movements, categories, lastNotified, sync }),
       migrate: (persisted, version) => {
         const s = persisted as Partial<State>;
         if (version < 2) {
           s.cards = (s.cards ?? []).map((c) => ({ ...c, updatedAt: c.updatedAt ?? c.createdAt, photoPath: c.photoPath ?? null }));
           s.movements = (s.movements ?? []).map((m) => ({ ...m, updatedAt: m.updatedAt ?? m.createdAt }));
           s.sync = EMPTY_SYNC;
+        }
+        if (version < 3) {
+          // Categorías: los movimientos existentes quedan sin categoría (no se inventa ninguna).
+          s.movements = (s.movements ?? []).map((m) => ({ ...m, category: m.category ?? null }));
+        }
+        if (version < 4) {
+          // Transferencias enlazadas: lo anterior no tiene enlace.
+          s.movements = (s.movements ?? []).map((m) => ({ ...m, linkId: m.linkId ?? null }));
+        }
+        if (version < 5) {
+          s.categories = s.categories ?? [];
+          if (s.sync) s.sync = { ...s.sync, cursors: { ...s.sync.cursors, categories: null } };
         }
         return s as State;
       },

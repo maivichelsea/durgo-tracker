@@ -1,0 +1,280 @@
+import { useMemo } from 'react';
+import type { Card } from '../../data/types';
+import { Icon, type IconName } from '../../components/Icon';
+import { Amount, Section } from '../../components/Page';
+import { shortDate, toISO, today } from '../../lib/dates';
+import { currentBalance, monthSummary, shiftMonth, sortMovements, upcomingDues, type PaymentDue } from '../../lib/finance';
+import { sortedCards, useStore } from '../../store/useStore';
+import { go, href } from '../../app/router';
+import { useUI } from '../../app/ui';
+import { CardSwatch } from '../movements/MovementSheet';
+import { MovementList } from '../movements/MovementList';
+import { DueTag } from '../cards/DueTag';
+
+export function HomePage() {
+  const rawCards = useStore((s) => s.cards);
+  const movements = useStore((s) => s.movements);
+  const cards = useMemo(() => sortedCards(rawCards), [rawCards]);
+  const ui = useUI();
+
+  const totals = useMemo(() => {
+    let money = 0;
+    let debt = 0;
+    let limit = 0;
+    for (const c of cards) {
+      const b = currentBalance(c, movements);
+      if (c.kind === 'credit') {
+        debt += b;
+        limit += c.credit?.limit ?? 0;
+      } else money += b;
+    }
+    const credit = cards.filter((c) => c.kind === 'credit').length;
+    return { money, debt, limit, available: limit - debt, used: limit > 0 ? (debt / limit) * 100 : 0, credit, accounts: cards.length - credit };
+  }, [cards, movements]);
+
+  const dues = useMemo(() => upcomingDues(cards, movements), [cards, movements]);
+  const month = useMemo(() => {
+    const key = today().slice(0, 7);
+    const now = monthSummary(cards, movements, key);
+    // Comparación justa: el mes pasado hasta el mismo día, no el mes completo.
+    const day = Number(today().slice(8));
+    const prevKey = shiftMonth(key, -1);
+    const [py, pm] = prevKey.split('-').map(Number);
+    const cutoff = toISO(new Date(py, pm - 1, Math.min(day, new Date(py, pm, 0).getDate())));
+    const prev = monthSummary(
+      cards,
+      movements.filter((m) => m.date <= cutoff),
+      prevKey,
+    );
+    return { now, prev };
+  }, [cards, movements]);
+
+  const recent = useMemo(() => sortMovements(movements.filter((m) => m.date <= today())).slice(0, 6), [movements]);
+
+  return (
+    <div className="page home">
+      <p className="home__date muted">{capitalize(longToday())}</p>
+
+      {/* Cifras principales */}
+      <section className="hero" aria-label="Resumen">
+        {totals.credit > 0 ? (
+          <>
+            <div className="hero__main">
+              <p className="hero__label">Deuda total en tarjetas</p>
+              <p className="hero__value">
+                <Amount value={totals.debt} />
+              </p>
+              <div className={`meter meter--${totals.used >= 90 ? 'danger' : totals.used >= 70 ? 'warn' : 'ok'}`} aria-hidden="true">
+                <i style={{ width: `${Math.min(100, Math.max(0, totals.used))}%` }} />
+              </div>
+              <p className="hero__sub">
+                Usas el <b className="tnum">{Math.round(totals.used)} %</b> de tu cupo total (<Amount value={totals.limit} />)
+              </p>
+            </div>
+            <div className="hero__side">
+              <Stat label="Cupo disponible" value={totals.available} />
+              {totals.accounts > 0 && <Stat label="En cuentas y efectivo" value={totals.money} />}
+            </div>
+          </>
+        ) : (
+          <div className="hero__main">
+            <p className="hero__label">En cuentas y efectivo</p>
+            <p className="hero__value">
+              <Amount value={totals.money} />
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Acciones rápidas */}
+      <div className="quick" role="group" aria-label="Acciones rápidas">
+        <QuickAction icon="arrowUpRight" label="Gasto" onClick={() => ui.openMovement({ kind: 'expense' })} />
+        <QuickAction icon="arrowDownLeft" label="Ingreso" onClick={() => ui.openMovement({ kind: 'income' })} />
+        <QuickAction
+          icon="transfer"
+          label="Transferir"
+          // Si hay una tarjeta por pagar, se propone como destino.
+          onClick={() => ui.openMovement({ kind: 'transfer', toId: dues.find((d) => d.remaining > 0)?.cardId })}
+        />
+        <QuickAction icon="plus" label="Agregar tarjeta" onClick={() => ui.openCard()} />
+        <QuickAction icon="list" label="Movimientos" onClick={() => go({ name: 'movements' })} />
+      </div>
+
+      <div className="home__grid">
+        <div className="home__col">
+          {dues.length > 0 && (
+            <Section
+              title="Próximos pagos"
+              action={
+                <a className="link-btn" href={href({ name: 'calendar' })}>
+                  Calendario
+                </a>
+              }
+            >
+              <ul className="dues">
+                {dues.map((d) => (
+                  <DueRow key={d.cardId} due={d} card={cards.find((c) => c.id === d.cardId)!} />
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          <Section
+            title="Este mes"
+            action={
+              <a className="link-btn" href={href({ name: 'insights' })}>
+                Análisis
+              </a>
+            }
+          >
+            <div className="month-stats">
+              <div className="mstat">
+                <span className="mstat__label">Gastos del mes</span>
+                <Amount value={month.now.netPurchases} className="mstat__value" />
+                <Compare now={month.now.netPurchases} prev={month.prev.netPurchases} />
+              </div>
+              <div className="mstat">
+                <span className="mstat__label">Pagos a tarjetas</span>
+                <Amount value={month.now.payments} className="mstat__value" />
+                <span className="mstat__note">Bajan la deuda; no son gasto.</span>
+              </div>
+            </div>
+            {month.now.refunds > 0 && (
+              <p className="muted small">
+                Ya descontamos <Amount value={month.now.refunds} /> en devoluciones.
+              </p>
+            )}
+          </Section>
+        </div>
+
+        <div className="home__col">
+          <Section
+            title="Tus tarjetas"
+            action={
+              <a className="link-btn" href={href({ name: 'cards' })}>
+                Ver todas
+              </a>
+            }
+          >
+            <ul className="mini-cards">
+              {cards.map((c) => (
+                <MiniCard key={c.id} card={c} balance={currentBalance(c, movements)} due={dues.find((d) => d.cardId === c.id)} />
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="Últimos movimientos"
+            action={
+              recent.length > 0 && (
+                <a className="link-btn" href={href({ name: 'movements' })}>
+                  Ver todos
+                </a>
+              )
+            }
+          >
+            {recent.length ? (
+              <MovementList movements={recent} cards={cards} showCard byMonth={false} />
+            ) : (
+              <p className="muted small">Aún no registras movimientos. Usa “Gasto” cuando pagues con una tarjeta o cuenta.</p>
+            )}
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="stat">
+      <span className="stat__label">{label}</span>
+      <Amount value={value} className={`stat__value ${value < 0 ? 'neg' : ''}`} />
+    </div>
+  );
+}
+
+function QuickAction({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="qa" onClick={onClick}>
+      <span className="qa__icon" aria-hidden="true">
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="qa__label">{label}</span>
+    </button>
+  );
+}
+
+/** Comparación con el mes pasado, en palabras. Sin colores de alarma: gastar más no es un error. */
+function Compare({ now, prev }: { now: number; prev: number }) {
+  if (prev <= 0) return <span className="mstat__note">Sin compras el mes pasado a esta fecha.</span>;
+  const diff = ((now - prev) / prev) * 100;
+  if (Math.abs(diff) < 1) return <span className="mstat__note">Igual que el mes pasado a esta fecha.</span>;
+  return (
+    <span className="mstat__note">
+      <Icon name={diff > 0 ? 'arrowUp' : 'arrowDown'} size={13} /> {Math.abs(Math.round(diff))} % {diff > 0 ? 'más' : 'menos'} que el mes pasado a esta fecha
+    </span>
+  );
+}
+
+function DueRow({ due, card }: { due: PaymentDue; card: Card }) {
+  const amount = due.status === 'open' ? null : due.remaining > 0 ? due.remaining : null;
+  return (
+    <li>
+      <a className="due" href={href({ name: 'cards', id: card.id })}>
+        <span className="due__date">
+          <span className="due__day tnum">{due.pay.getDate()}</span>
+          <span className="due__month">{shortDate(due.pay).split(' ')[1]}</span>
+        </span>
+        <span className="due__text">
+          <span className="due__name">{card.name}</span>
+          <span className="due__sub">
+            {due.status === 'open' ? `Corte el ${shortDate(due.cut)}` : `Extracto del ${shortDate(due.cut)}`}
+          </span>
+        </span>
+        <span className="due__end">
+          {amount !== null && <Amount value={amount} className="due__amount" />}
+          <DueTag due={due} />
+        </span>
+      </a>
+    </li>
+  );
+}
+
+function MiniCard({ card, balance, due }: { card: Card; balance: number; due?: PaymentDue }) {
+  const credit = card.kind === 'credit' && card.credit;
+  const available = credit ? card.credit!.limit - balance : balance;
+  const used = credit && card.credit!.limit > 0 ? Math.min(100, Math.max(0, (balance / card.credit!.limit) * 100)) : 0;
+  return (
+    <li>
+      <a className="mini" href={href({ name: 'cards', id: card.id })}>
+        <CardSwatch card={card} size="md" />
+        <span className="mini__text">
+          <span className="mini__name">{card.name}</span>
+          <span className="mini__sub">
+            {credit ? (
+              <>
+                <span className="tnum">{Math.round(used)} % usado</span>
+                {due && ` · paga el ${shortDate(due.pay)}`}
+              </>
+            ) : card.kind === 'cash' ? (
+              'Efectivo'
+            ) : (
+              'Saldo'
+            )}
+          </span>
+        </span>
+        <span className="mini__end">
+          <Amount value={available} className={`mini__value ${available < 0 ? 'neg' : ''}`} />
+          <span className="mini__label">{credit ? 'disponible' : ''}</span>
+        </span>
+      </a>
+    </li>
+  );
+}
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function longToday() {
+  return new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+}

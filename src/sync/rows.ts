@@ -1,4 +1,4 @@
-import type { Card, CardKind, CreditInfo, HandlingFee, Movement, MovementKind } from '../data/types';
+import type { Card, CardKind, CreditInfo, CustomCategory, HandlingFee, Movement, MovementKind } from '../data/types';
 
 /** Fila de public.cards tal como la guarda Supabase. */
 export interface CardRow {
@@ -26,6 +26,8 @@ export interface MovementRow {
   kind: MovementKind;
   amount: number;
   description: string;
+  category: string | null;
+  link_id: string | null;
   date: string;
   created_at: string;
   updated_at: string;
@@ -76,6 +78,8 @@ export const movementToRow = (m: Movement): MovementRow => ({
   kind: m.kind,
   amount: Math.round(m.amount),
   description: m.description,
+  category: m.category ?? null,
+  link_id: m.linkId ?? null,
   date: m.date,
   created_at: m.createdAt,
   updated_at: m.updatedAt,
@@ -88,7 +92,43 @@ export const rowToMovement = (r: MovementRow): Movement => ({
   kind: r.kind,
   amount: Number(r.amount),
   description: r.description,
+  category: r.category ?? null,
+  linkId: r.link_id ?? null,
   date: r.date,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+/** Fila de public.categories. */
+export interface CategoryRow {
+  id: string;
+  kind: 'expense' | 'income';
+  label: string;
+  icon: string;
+  tone: number;
+  created_at: string;
+  updated_at: string;
+  deleted: boolean;
+  synced_at?: string;
+}
+
+export const categoryToRow = (c: CustomCategory): CategoryRow => ({
+  id: c.id,
+  kind: c.kind,
+  label: c.label,
+  icon: c.icon,
+  tone: c.tone,
+  created_at: c.createdAt,
+  updated_at: c.updatedAt,
+  deleted: false,
+});
+
+export const rowToCategory = (r: CategoryRow): CustomCategory => ({
+  id: r.id,
+  kind: r.kind,
+  label: r.label,
+  icon: r.icon,
+  tone: r.tone,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

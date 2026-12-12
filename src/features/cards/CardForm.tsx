@@ -9,6 +9,7 @@ import { photoToCard, rotate180 } from '../../lib/image';
 import { cop } from '../../lib/money';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { useStore, type CardInput } from '../../store/useStore';
+import { useUI } from '../../app/ui';
 import { CardArt } from './CardArt';
 import { KIND_LABEL, SKINS } from './meta';
 
@@ -101,6 +102,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
   const addCard = useStore((s) => s.addCard);
   const updateCard = useStore((s) => s.updateCard);
   const removeCard = useStore((s) => s.removeCard);
+  const toast = useUI((s) => s.toast);
   const [d, setD] = useState<Draft>(() => draftFrom(card, card ? currentBalance(card, movements) : 0));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -108,6 +110,9 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const touch = useMediaQuery('(pointer: coarse)');
+  const originalBalance = card ? currentBalance(card, movements) : 0;
+  const balanceChanged = !!card && card.kind === d.kind && (d.balance ?? 0) !== originalBalance;
+  const balanceHint = balanceChanged ? 'Se registrará un ajuste por la diferencia; tus movimientos no cambian.' : undefined;
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setD((p) => ({ ...p, [k]: v }));
@@ -165,8 +170,10 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
     if (card) {
       updateCard(card.id, input);
       onSaved?.(card.id);
+      toast({ text: `${input.name} actualizada` });
     } else {
       onSaved?.(addCard(input));
+      toast({ text: `${input.name} agregada` });
     }
     onClose();
   }
@@ -184,6 +191,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
           variant="danger"
           onClick={() => {
             removeCard(card!.id);
+            toast({ text: `${card!.name} eliminada`, tone: 'info' });
             onClose();
           }}
         >
@@ -349,7 +357,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
               <Field label="Cupo total" error={errors.limit} className="grow">
                 {(id) => <MoneyInput id={id} value={d.limit} onChange={(v) => set('limit', v)} />}
               </Field>
-              <Field label="Deuda actual" className="grow">
+              <Field label="Deuda actual" className="grow" hint={balanceHint}>
                 {(id) => <MoneyInput id={id} value={d.balance} onChange={(v) => set('balance', v)} />}
               </Field>
             </div>
@@ -418,7 +426,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
             </Field>
           </>
         ) : (
-          <Field label={d.kind === 'cash' ? 'Efectivo que tienes' : 'Saldo actual'}>
+          <Field label={d.kind === 'cash' ? 'Efectivo que tienes' : 'Saldo actual'} hint={balanceHint}>
             {(id) => <MoneyInput id={id} value={d.balance} onChange={(v) => set('balance', v)} />}
           </Field>
         )}

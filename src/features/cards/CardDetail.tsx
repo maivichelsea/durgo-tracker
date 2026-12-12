@@ -2,17 +2,20 @@ import { useMemo, useState } from 'react';
 import type { Card, Movement } from '../../data/types';
 import { Button, IconButton, Segmented, Tag } from '../../components/ui';
 import { Icon } from '../../components/Icon';
-import { dayLabel, fromISO, inDays, monthLabel, shortDate } from '../../lib/dates';
-import { convertRate, creditCycle, currentBalance, feeStatus, isFuture, sortMovements } from '../../lib/finance';
+import { Amount, EmptyState } from '../../components/Page';
+import { inDays, shortDate } from '../../lib/dates';
+import { convertRate, creditCycle, currentBalance, feeStatus, isInflow, sortMovements, upcomingDues } from '../../lib/finance';
 import { downloadCalendar } from '../../lib/ics';
 import { cop } from '../../lib/money';
 import { useStore } from '../../store/useStore';
+import { href } from '../../app/router';
+import { useUI } from '../../app/ui';
+import { MovementList } from '../movements/MovementList';
 import { KIND_LABEL } from './meta';
-import { MovementForm } from './MovementForm';
+import { DueTag } from './DueTag';
 
 interface Props {
   card: Card;
-  onEdit: () => void;
   onBack?: () => void;
 }
 
@@ -20,9 +23,11 @@ type Filter = 'all' | 'out' | 'in';
 
 const pct = (n: number) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 2 })} %`;
 
-export function CardDetail({ card, onEdit, onBack }: Props) {
+export function CardDetail({ card, onBack }: Props) {
   const all = useStore((s) => s.movements);
-  const [editing, setEditing] = useState<Movement | 'new' | null>(null);
+  const cards = useStore((s) => s.cards);
+  const openMovement = useUI((s) => s.openMovement);
+  const openCard = useUI((s) => s.openCard);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
 
@@ -32,37 +37,16 @@ export function CardDetail({ card, onEdit, onBack }: Props) {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
     return mine.filter((m) => {
-      if (filter === 'out' && m.kind !== 'expense') return false;
-      if (filter === 'in' && m.kind === 'expense') return false;
-      return !q || m.description.toLowerCase().includes(q) || String(m.amount).includes(q.replace(/\D/g, '') || '§');
+      // Salidas = lo que sube la deuda o baja el saldo; entradas = lo demás. Los ajustes salen solo en "Todos".
+      if (filter !== 'all' && (m.kind === 'adjust' || isInflow(card, m) !== (filter === 'in'))) return false;
+      return !q || m.description.toLowerCase().includes(q) || (qDigits.length >= 3 && String(Math.abs(m.amount)).includes(qDigits));
     });
-  }, [mine, filter, query]);
+  }, [mine, filter, query, card]);
 
-  // Agrupar por mes y, dentro del mes, por día.
-  const groups = useMemo(() => {
-    const out: { key: string; label: string; out: number; in: number; days: { date: string; items: Movement[] }[] }[] = [];
-    for (const m of shown) {
-      const key = m.date.slice(0, 7);
-      let g = out[out.length - 1];
-      if (!g || g.key !== key) {
-        g = { key, label: monthLabel(fromISO(m.date)), out: 0, in: 0, days: [] };
-        out.push(g);
-      }
-      if (m.kind === 'expense') g.out += m.amount;
-      else g.in += m.amount;
-      let day = g.days[g.days.length - 1];
-      if (!day || day.date !== m.date) {
-        day = { date: m.date, items: [] };
-        g.days.push(day);
-      }
-      day.items.push(m);
-    }
-    return out;
-  }, [shown]);
-
-  const inLabel = card.kind === 'credit' ? 'Pagos' : 'Ingresos';
-  const outLabel = card.kind === 'credit' ? 'Compras' : 'Gastos';
+  const inLabel = card.kind === 'credit' ? 'Pagos y devoluciones' : 'Entradas';
+  const outLabel = card.kind === 'credit' ? 'Gastos' : 'Salidas';
 
   return (
     <section className="detail" aria-labelledby="detail-title">
@@ -78,13 +62,32 @@ export function CardDetail({ card, onEdit, onBack }: Props) {
             {[card.issuer, KIND_LABEL[card.kind], card.kind !== 'cash' && card.last4 ? `•••• ${card.last4}` : ''].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={onEdit}>
+        <Button variant="secondary" size="sm" onClick={() => openCard(card)}>
           <Icon name="pencil" size={15} />
           Editar
         </Button>
       </header>
 
-      {isCredit ? <CreditSummary card={card} debt={balance} /> : <BalanceSummary card={card} balance={balance} />}
+      {isCredit ? <CreditSummary card={card} debt={balance} movements={all} cards={cards} /> : <BalanceSummary card={card} balance={balance} />}
+
+      <div className="quick quick--2">
+        <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'expense' })}>
+          <Icon name="arrowUpRight" size={16} />
+          Gasto
+        </Button>
+        {isCredit ? (
+          // Pagar la tarjeta = transferencia desde una cuenta hacia ella.
+          <Button variant="secondary" onClick={() => openMovement({ kind: 'transfer', toId: card.id })}>
+            <Icon name="transfer" size={16} />
+            Pagar
+          </Button>
+        ) : (
+          <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'income' })}>
+            <Icon name="arrowDownLeft" size={16} />
+            Ingreso
+          </Button>
+        )}
+      </div>
 
       <FeeRow card={card} movements={all} />
 
@@ -94,10 +97,11 @@ export function CardDetail({ card, onEdit, onBack }: Props) {
           <h3>
             Movimientos <span className="muted tnum">{mine.length}</span>
           </h3>
-          <Button size="sm" onClick={() => setEditing('new')}>
-            <Icon name="plus" size={16} strokeWidth={2.2} />
-            Agregar
-          </Button>
+          {mine.length > 0 && (
+            <a className="link-btn" href={href({ name: 'movements', cardId: card.id })}>
+              Filtrar por fecha
+            </a>
+          )}
         </div>
 
         {mine.length > 0 && (
@@ -116,83 +120,30 @@ export function CardDetail({ card, onEdit, onBack }: Props) {
             <label className="search">
               <Icon name="search" size={16} />
               <span className="sr-only">Buscar movimientos</span>
-              <input className="input" type="search" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input className="input input--sm" type="search" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
           </div>
         )}
 
         {mine.length === 0 ? (
-          <div className="empty">
-            <Icon name="receipt" size={28} strokeWidth={1.5} />
-            <p>
-              <b>Aún no hay movimientos</b>
-            </p>
-            <p className="muted">
-              {card.kind === 'credit'
-                ? 'Agrega tus compras y pagos para seguir la deuda y la cuota de manejo.'
-                : 'Agrega tus gastos e ingresos para seguir el saldo.'}
-            </p>
-          </div>
+          <EmptyState icon={<Icon name="receipt" size={28} strokeWidth={1.5} />} title="Aún no hay movimientos">
+            {card.kind === 'credit'
+              ? 'Registra tus compras y pagos para seguir la deuda y la cuota de manejo.'
+              : 'Registra tus gastos e ingresos para seguir el saldo.'}
+          </EmptyState>
         ) : shown.length === 0 ? (
           <p className="muted moves__none">No hay movimientos con ese filtro.</p>
         ) : (
-          groups.map((g) => (
-            <div key={g.key} className="month">
-              <div className="month__head">
-                <span className="month__name">{g.label}</span>
-                <span className="month__sum tnum">
-                  {g.out > 0 && <span>−{cop(g.out)}</span>}
-                  {g.in > 0 && <span className="pos">+{cop(g.in)}</span>}
-                </span>
-              </div>
-              {g.days.map((day) => (
-                <div key={day.date} className="day">
-                  <p className="day__label">
-                    {dayLabel(day.date)}
-                    {isFuture(day.date) && <Tag tone="accent">Programado</Tag>}
-                  </p>
-                  <ul className="rows">
-                    {day.items.map((m) => (
-                      <MovementRow key={m.id} card={card} m={m} onClick={() => setEditing(m)} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ))
+          <MovementList movements={shown} cards={[card]} />
         )}
       </div>
-
-      {editing && <MovementForm card={card} movement={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </section>
   );
 }
 
-function MovementRow({ card, m, onClick }: { card: Card; m: Movement; onClick: () => void }) {
-  // Para leer la fila: lo que sale de tu bolsillo es "−"; lo que entra o baja la deuda es "+".
-  const isOut = m.kind === 'expense';
-  const kindName = m.kind === 'expense' ? (card.kind === 'credit' ? 'Compra' : 'Gasto') : m.kind === 'payment' ? 'Pago' : 'Ingreso';
-  return (
-    <li>
-      <button type="button" className="row" onClick={onClick}>
-        <span className={`row__icon ${isOut ? '' : 'row__icon--in'}`} aria-hidden="true">
-          <Icon name={isOut ? 'arrowUpRight' : 'arrowDownLeft'} size={16} />
-        </span>
-        <span className="row__text">
-          <span className="row__title">{m.description || kindName}</span>
-          {m.description && <span className="row__sub">{kindName}</span>}
-        </span>
-        <span className={`row__amount tnum ${isOut ? '' : 'pos'}`}>
-          {isOut ? '−' : '+'}
-          {cop(m.amount)}
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function CreditSummary({ card, debt }: { card: Card; debt: number }) {
+function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: number; movements: Movement[]; cards: Card[] }) {
   const c = card.credit!;
+  const due = upcomingDues(cards.filter((x) => x.id === card.id), movements)[0];
   const available = c.limit - debt;
   const used = c.limit > 0 ? Math.min(100, Math.max(0, (debt / c.limit) * 100)) : 0;
   const cycle = creditCycle(c.cutDay, c.payDay);
@@ -203,16 +154,18 @@ function CreditSummary({ card, debt }: { card: Card; debt: number }) {
     <>
       <div className="balance">
         <p className="balance__label">Disponible</p>
-        <p className={`balance__amount tnum ${available < 0 ? 'neg' : ''}`}>{cop(available)}</p>
+        <p className={`balance__amount ${available < 0 ? 'neg' : ''}`}>
+          <Amount value={available} />
+        </p>
         <div className={`meter meter--${tone}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-label="Cupo usado">
           <i style={{ width: `${used}%` }} />
         </div>
         <div className="balance__legend tnum">
           <span>
-            Deuda <b>{cop(debt)}</b>
+            Usado <b className="amt">{cop(debt)}</b> · {Math.round(used)} %
           </span>
           <span>
-            Cupo <b>{cop(c.limit)}</b>
+            Cupo total <b className="amt">{cop(c.limit)}</b>
           </span>
         </div>
       </div>
@@ -226,13 +179,13 @@ function CreditSummary({ card, debt }: { card: Card; debt: number }) {
           <span className="fact__value">{shortDate(cycle.cut)}</span>
           <span className="fact__sub">{inDays(cycle.daysToCut)}</span>
         </div>
-        <div className={`fact ${debt > 0 && cycle.daysToPay <= Math.max(card.remindDays, 3) ? 'fact--warn' : ''}`}>
+        <div className="fact">
           <span className="fact__icon">
             <Icon name="calendar" size={16} />
           </span>
-          <span className="fact__label">Pago</span>
-          <span className="fact__value">{shortDate(cycle.pay)}</span>
-          <span className="fact__sub">{inDays(cycle.daysToPay)}</span>
+          <span className="fact__label">Pago límite</span>
+          <span className="fact__value">{shortDate(due?.pay ?? cycle.pay)}</span>
+          <span className="fact__sub">{due ? <DueTag due={due} /> : inDays(cycle.daysToPay)}</span>
         </div>
         <div className="fact">
           <span className="fact__icon">
@@ -253,6 +206,8 @@ function CreditSummary({ card, debt }: { card: Card; debt: number }) {
         </div>
       </div>
 
+      {due && <DueLine due={due} />}
+
       <div className="remind">
         <Icon name="bell" size={16} />
         <span>{card.remindDays > 0 ? `Te recordamos el pago ${card.remindDays === 1 ? '1 día' : `${card.remindDays} días`} antes.` : 'Sin recordatorio de pago.'}</span>
@@ -264,11 +219,45 @@ function CreditSummary({ card, debt }: { card: Card; debt: number }) {
   );
 }
 
+/** Lo que dice el extracto: cuánto era, cuánto se ha pagado y cuánto falta. */
+function DueLine({ due }: { due: NonNullable<ReturnType<typeof upcomingDues>[number]> }) {
+  if (due.status === 'open') {
+    return (
+      <p className="due-line">
+        El corte del <b>{shortDate(due.cut)}</b> aún no llega: lo que compres hasta ese día se paga el {shortDate(due.pay)}.
+      </p>
+    );
+  }
+  if (due.status === 'none' || due.status === 'unknown') return null;
+  return (
+    <p className={`due-line due-line--${due.status}`}>
+      Extracto del {shortDate(due.cut)}
+      {due.estimated ? ' (aprox.)' : ''}: <b className="amt tnum">{cop(due.statement)}</b>
+      {due.paid > 0 && (
+        <>
+          {' '}
+          · pagado <b className="amt tnum">{cop(Math.min(due.paid, due.statement))}</b>
+        </>
+      )}
+      {due.remaining > 0 ? (
+        <>
+          {' '}
+          · falta <b className="amt tnum">{cop(due.remaining)}</b>
+        </>
+      ) : (
+        ' · al día'
+      )}
+    </p>
+  );
+}
+
 function BalanceSummary({ card, balance }: { card: Card; balance: number }) {
   return (
     <div className="balance">
       <p className="balance__label">{card.kind === 'cash' ? 'Efectivo' : 'Saldo'}</p>
-      <p className={`balance__amount tnum ${balance < 0 ? 'neg' : ''}`}>{cop(balance)}</p>
+      <p className={`balance__amount ${balance < 0 ? 'neg' : ''}`}>
+        <Amount value={balance} />
+      </p>
     </div>
   );
 }
