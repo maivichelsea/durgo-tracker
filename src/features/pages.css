@@ -1549,3 +1549,17 @@ a.link-btn {
   border-color: var(--ok-bg);
   background: var(--ok-bg);
 }
+
+.hero__value.neg {
+  color: var(--danger);
+}
+.stat .meter {
+  margin-top: 6px;
+}
+.stat__hint {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.hero__side .stat:has(.meter) {
+  grid-column: 1 / -1;
+}

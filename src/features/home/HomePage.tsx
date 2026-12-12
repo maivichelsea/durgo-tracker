@@ -60,39 +60,31 @@ export function HomePage() {
 
       {/* Cifras principales */}
       <section className="hero" aria-label="Resumen">
-        {totals.credit > 0 ? (
-          <>
-            <div className="hero__main">
-              <p className="hero__label">Deuda total en tarjetas</p>
-              <p className="hero__value">
-                <Amount value={totals.debt} />
-              </p>
-              <div className={`meter meter--${totals.used >= 90 ? 'danger' : totals.used >= 70 ? 'warn' : 'ok'}`} aria-hidden="true">
-                <i style={{ width: `${Math.min(100, Math.max(0, totals.used))}%` }} />
-              </div>
-              <p className="hero__sub">
-                Usas el <b className="tnum">{Math.round(totals.used)} %</b> de tu cupo total (<Amount value={totals.limit} />)
-              </p>
-            </div>
-            <div className="hero__side">
-              <Stat label="Cupo disponible" value={totals.available} />
-              {totals.accounts > 0 && <Stat label="En cuentas" value={totals.money} />}
-              <Stat label="Efectivo" value={totals.cash} icon="cash" onClick={() => ui.setCash(true)} />
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="hero__main">
-              <p className="hero__label">En cuentas</p>
-              <p className="hero__value">
-                <Amount value={totals.money} />
-              </p>
-            </div>
-            <div className="hero__side">
-              <Stat label="Efectivo" value={totals.cash} icon="cash" onClick={() => ui.setCash(true)} />
-            </div>
-          </>
-        )}
+        {/* Lo primero: el dinero que tienes ahora (cuentas + efectivo). Los créditos no suman. */}
+        <div className="hero__main">
+          <p className="hero__label">Tienes disponible</p>
+          <p className={`hero__value ${totals.money + totals.cash < 0 ? 'neg' : ''}`}>
+            <Amount value={totals.money + totals.cash} />
+          </p>
+          <p className="hero__sub">Lo que hay en tus cuentas y en efectivo. No incluye el cupo de las tarjetas.</p>
+        </div>
+        <div className="hero__side">
+          {totals.accounts > 0 && <Stat label="En cuentas" value={totals.money} />}
+          <Stat label="Efectivo" value={totals.cash} icon="cash" onClick={() => ui.setCash(true)} />
+          {totals.credit > 0 && (
+            <Stat
+              label="Deuda en tarjetas"
+              value={totals.debt}
+              hint={
+                <>
+                  Usas el {Math.round(totals.used)} % del cupo · quedan <Amount value={totals.available} />
+                </>
+              }
+              tone={totals.used >= 90 ? 'danger' : totals.used >= 70 ? 'warn' : 'ok'}
+              used={totals.used}
+            />
+          )}
+        </div>
       </section>
 
       {/* Acciones rápidas */}
@@ -194,7 +186,23 @@ export function HomePage() {
   );
 }
 
-function Stat({ label, value, icon, onClick }: { label: string; value: number; icon?: IconName; onClick?: () => void }) {
+function Stat({
+  label,
+  value,
+  icon,
+  onClick,
+  hint,
+  tone,
+  used,
+}: {
+  label: string;
+  value: number;
+  icon?: IconName;
+  onClick?: () => void;
+  hint?: React.ReactNode;
+  tone?: 'ok' | 'warn' | 'danger';
+  used?: number;
+}) {
   const body = (
     <>
       <span className="stat__label">
@@ -202,6 +210,12 @@ function Stat({ label, value, icon, onClick }: { label: string; value: number; i
         {label}
       </span>
       <Amount value={value} className={`stat__value ${value < 0 ? 'neg' : ''}`} />
+      {used !== undefined && (
+        <span className={`meter meter--${tone ?? 'ok'}`} aria-hidden="true">
+          <i style={{ width: `${Math.min(100, Math.max(0, used))}%` }} />
+        </span>
+      )}
+      {hint && <span className="stat__hint">{hint}</span>}
     </>
   );
   return onClick ? (
