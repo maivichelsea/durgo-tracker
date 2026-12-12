@@ -1,0 +1,79 @@
+:root {
+  /* Texto */
+  --text: #37352f;
+  --text-2: #787774;
+  /* #9B9A97 no alcanza 4.5:1 sobre blanco: se usa solo en íconos, bordes y decoración.
+     Las etiquetas de texto usan --text-2. */
+  --text-3: #9b9a97;
+
+  /* Fondos */
+  --bg: #ffffff;
+  --bg-soft: #f7f6f3;
+  --bg-side: #fbfbfa;
+  --track: #f1f1ef;
+
+  /* Líneas */
+  --border: #e9e9e7;
+  --line: #efefed;
+
+  /* Estado */
+  --accent: #2383e2;
+  --accent-soft: #e7f1fb;
+  --ok: #448361;
+  --ok-bg: #edf3ec;
+  --danger: #c4403b;
+  --danger-bg: #fbe4e4;
+  --danger-line: #e06c66;
+  --warn: #6e5210;
+  --warn-bg: #fbf3db;
+  --orange: #d9730d;
+  --orange-text: #a35a0c;
+
+  /* Colores por materia: fondo / texto / punto */
+  --c0-bg: #faebdd; --c0-fg: #8a4b0f; --c0-dot: #d9730d;
+  --c1-bg: #faf1f5; --c1-fg: #8a2f5e; --c1-dot: #c14c8a;
+  --c2-bg: #f6f3f9; --c2-fg: #5e3f7a; --c2-dot: #9065b0;
+  --c3-bg: #e7f3f8; --c3-fg: #1f5a7a; --c3-dot: #337ea9;
+  --c4-bg: #f4eeee; --c4-fg: #6b4a3a; --c4-dot: #9f6b53;
+  --c5-bg: #edf3ec; --c5-fg: #2f6043; --c5-dot: #448361;
+  --c6-bg: #fbf3db; --c6-fg: #6e5210; --c6-dot: #cb912f;
+  --c7-bg: #f1f1ef; --c7-fg: #5f5e5b; --c7-dot: #9b9a97;
+
+  /* Tipografía */
+  --font-title: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Formas */
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-pill: 999px;
+  --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.04), 0 20px 50px -12px rgba(15, 15, 15, 0.14);
+  --shadow-soft: 0 1px 2px rgba(15, 15, 15, 0.04), 0 6px 16px -6px rgba(15, 15, 15, 0.1);
+  --shadow-seg: 0 1px 2px rgba(15, 15, 15, 0.08), 0 1px 1px rgba(15, 15, 15, 0.04);
+
+  /* Movimiento */
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t-med: 260ms;
+  --t-slow: 450ms;
+
+  --btn-h: 50px;
+  --tap: 44px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --btn-h: 46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+    --t-slow: 0ms;
+  }
+}

@@ -1,0 +1,110 @@
+.account-btn {
+  position: relative;
+}
+.account-btn.is-synced {
+  color: var(--ok);
+}
+.account-btn.is-error {
+  color: var(--danger);
+}
+.account-btn.is-syncing svg {
+  animation: spin 1s linear infinite;
+}
+.account-btn__dot {
+  position: absolute;
+  top: 10px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.account {
+  display: grid;
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+.account > .muted {
+  font-size: 14.5px;
+}
+.account__links {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.account__links .link-btn:disabled {
+  color: var(--text-2);
+  text-decoration: none;
+  cursor: default;
+}
+
+.account__user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+}
+.account__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--text);
+  color: #fff;
+  font-family: var(--font-title);
+  font-size: 18px;
+  font-weight: 600;
+}
+.account__email {
+  font-weight: 600;
+  word-break: break-all;
+}
+.account__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.account__status.is-synced {
+  color: var(--ok);
+}
+.account__status.is-error {
+  color: var(--danger);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 50vh;
+}
+
+.account__sent {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 18px 12px;
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+  text-align: center;
+  font-size: 14.5px;
+}
+.account__sent svg {
+  margin-bottom: 4px;
+  color: var(--text-2);
+}

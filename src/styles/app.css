@@ -1,0 +1,243 @@
+/* ───────── Estructura de la app ───────── */
+html {
+  background: var(--bg);
+}
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+.app {
+  min-height: 100dvh;
+}
+
+.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: calc(60px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0 20px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.appbar__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 16px calc(40px + env(safe-area-inset-bottom));
+}
+
+.loading {
+  height: 60vh;
+}
+
+/* ───────── Formularios ───────── */
+.form {
+  display: grid;
+  gap: 16px;
+  padding-top: 4px;
+}
+.form__group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.form__row > .grow {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.form__row > .w-digits {
+  flex: 0 0 104px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.field__hint {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.field__error {
+  font-size: 12.5px;
+  color: var(--danger);
+}
+.field.has-error .input {
+  border-color: var(--danger-line);
+}
+
+.input {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  font-size: 16px; /* 16px evita el zoom automático de iOS */
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+select.input {
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23787774' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+input[type='date'].input {
+  min-width: 0;
+}
+input[type='search'].input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.money {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.money__sign,
+.money__suffix {
+  position: absolute;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.money__sign {
+  left: 12px;
+}
+.money__suffix {
+  right: 12px;
+}
+.money .input {
+  padding-left: 26px;
+}
+.money:not(:has(.money__sign)) .input {
+  padding-left: 12px;
+  padding-right: 30px;
+}
+.money--lg .input {
+  min-height: 60px;
+  padding-left: 32px;
+  font-family: var(--font-title);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.money--lg .money__sign {
+  left: 14px;
+  font-family: var(--font-title);
+  font-size: 22px;
+}
+
+.rate {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.rate .money {
+  flex: 1;
+}
+.rate .seg {
+  flex: none;
+}
+
+.seg--block {
+  display: grid;
+  width: 100%;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips .chip {
+  min-height: 38px;
+  padding: 0 14px;
+}
+
+.calc {
+  margin-top: -6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  font-size: 14px;
+}
+.calc b {
+  color: var(--text);
+  font-weight: 600;
+}
+.calc--danger b {
+  color: var(--danger);
+}
+
+/* Pie de los formularios */
+.modal__foot .foot-left,
+.sheet__foot .foot-left {
+  margin-right: auto;
+}
+.sheet__foot {
+  padding: 12px 16px 14px;
+}
+.sheet__foot .btn {
+  flex: 1;
+}
+.sheet__foot .foot-left {
+  flex: 0 0 auto;
+}
+.confirm {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+.confirm p {
+  font-size: 14px;
+}
+.confirm__actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.sheet__foot .confirm__actions .btn {
+  flex: 1;
+}
+
+.pos {
+  color: var(--ok);
+}
+.neg {
+  color: var(--danger);
+}
