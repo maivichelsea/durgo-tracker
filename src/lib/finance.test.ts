@@ -245,3 +245,10 @@ describe('resumen del mes', () => {
     expect(shiftMonth('2026-12', 1)).toBe('2027-01');
   });
 });
+
+import { utilTone } from './finance';
+describe('color del uso del cupo', () => {
+  it('verde hasta 30 %, amarillo hasta 55 %, rojo después', () => {
+    expect([0, 30, 30.4, 30.6, 31, 55, 55.4, 56, 100].map(utilTone)).toEqual(['ok', 'ok', 'ok', 'warn', 'warn', 'warn', 'warn', 'danger', 'danger']);
+  });
+});

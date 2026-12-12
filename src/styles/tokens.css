@@ -27,6 +27,7 @@
   --warn: #6e5210;
   --warn-bg: #fbf3db;
   --orange: #d9730d;
+  --yellow: #cb912f;
   --orange-text: #a35a0c;
   --ok-text: #2f6043;
   --danger-text: #a3302b;
@@ -108,6 +109,7 @@
   --warn: #ca984d;
   --warn-bg: #564328;
   --orange: #c77d48;
+  --yellow: #ca9849;
   --orange-text: #d9915c;
 
   /* Notion oscuro: fondo / texto / punto */

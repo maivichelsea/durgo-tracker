@@ -3,7 +3,7 @@ import type { Card } from '../../data/types';
 import { Icon, type IconName } from '../../components/Icon';
 import { Amount, Section } from '../../components/Page';
 import { shortDate, toISO, today } from '../../lib/dates';
-import { currentBalance, monthSummary, shiftMonth, sortMovements, upcomingDues, type PaymentDue } from '../../lib/finance';
+import { currentBalance, monthSummary, shiftMonth, sortMovements, upcomingDues, utilTone, type PaymentDue } from '../../lib/finance';
 import { sortedCards, useStore } from '../../store/useStore';
 import { href } from '../../app/router';
 import { useUI } from '../../app/ui';
@@ -80,7 +80,7 @@ export function HomePage() {
                   Usas el {Math.round(totals.used)} % del cupo · quedan <Amount value={totals.available} />
                 </>
               }
-              tone={totals.used >= 90 ? 'danger' : totals.used >= 70 ? 'warn' : 'ok'}
+              tone={utilTone(totals.used)}
               used={totals.used}
             />
           )}

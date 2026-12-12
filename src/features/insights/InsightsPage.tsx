@@ -3,7 +3,7 @@ import { Segmented } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState, PageHead } from '../../components/Page';
 import { toISO, today } from '../../lib/dates';
-import { balanceAt, currentBalance, firstMonth, monthSummary, shiftMonth } from '../../lib/finance';
+import { balanceAt, currentBalance, firstMonth, monthSummary, shiftMonth, utilTone } from '../../lib/finance';
 import { cop } from '../../lib/money';
 import { sortedCards, useStore } from '../../store/useStore';
 import { CardSwatch } from '../movements/MovementSheet';
@@ -255,7 +255,7 @@ export function InsightsPage() {
                   ),
                   value: pct,
                   sub: `Debes ${cop(d)} de ${cop(c.credit!.limit)}`,
-                  tone: pct >= 90 ? 'is-danger' : pct >= 70 ? 'is-warn' : '',
+                  tone: utilTone(pct) === 'ok' ? '' : `is-${utilTone(pct)}`,
                 };
               })}
             />

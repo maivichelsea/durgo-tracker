@@ -2,7 +2,7 @@ import type { Card, Movement } from '../../data/types';
 import { Tag } from '../../components/ui';
 import { Amount } from '../../components/Page';
 import { shortDate } from '../../lib/dates';
-import { creditCycle, currentBalance, upcomingDues } from '../../lib/finance';
+import { creditCycle, currentBalance, upcomingDues, utilTone } from '../../lib/finance';
 import { CardSwatch } from '../movements/MovementSheet';
 import { KIND_LABEL } from './meta';
 import { DueTag } from './DueTag';
@@ -71,7 +71,7 @@ function CreditFigures({ card, debt, due }: { card: Card; debt: number; due?: Re
           <Amount value={c.limit} className="fig__value fig__value--sm" />
         </span>
       </span>
-      <span className={`meter meter--${used >= 90 ? 'danger' : used >= 70 ? 'warn' : 'ok'}`} aria-hidden="true">
+      <span className={`meter meter--${utilTone(used)}`} aria-hidden="true">
         <i style={{ width: `${used}%` }} />
       </span>
       <span className="citem__dates">
@@ -85,5 +85,5 @@ function CreditFigures({ card, debt, due }: { card: Card; debt: number; due?: Re
 }
 
 export function UtilTag({ used }: { used: number }) {
-  return <Tag tone={used >= 90 ? 'danger' : used >= 70 ? 'warn' : 'neutral'}>{Math.round(used)} % usado</Tag>;
+  return <Tag tone={utilTone(used) === 'ok' ? 'neutral' : utilTone(used)}>{Math.round(used)} % usado</Tag>;
 }

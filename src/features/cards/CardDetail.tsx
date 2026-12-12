@@ -4,7 +4,7 @@ import { Button, IconButton, Segmented, Tag } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState } from '../../components/Page';
 import { inDays, shortDate } from '../../lib/dates';
-import { convertRate, creditCycle, currentBalance, feeStatus, isInflow, sortMovements, upcomingDues } from '../../lib/finance';
+import { convertRate, creditCycle, currentBalance, feeStatus, isInflow, sortMovements, upcomingDues, utilTone } from '../../lib/finance';
 import { downloadCalendar } from '../../lib/ics';
 import { cop } from '../../lib/money';
 import { useStore } from '../../store/useStore';
@@ -153,7 +153,7 @@ function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: num
   const used = c.limit > 0 ? Math.min(100, Math.max(0, (debt / c.limit) * 100)) : 0;
   const cycle = creditCycle(c.cutDay, c.payDay);
   const rate = c.rate ? convertRate(c.rate, c.rateKind) : null;
-  const tone = used >= 90 ? 'danger' : used >= 70 ? 'warn' : 'ok';
+  const tone = utilTone(used);
 
   return (
     <>

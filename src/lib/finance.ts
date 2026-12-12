@@ -335,3 +335,12 @@ export function isInflow(card: Pick<Card, 'kind'>, m: Pick<Movement, 'kind' | 'a
   const d = movementDelta(card, m);
   return card.kind === 'credit' ? d < 0 : d > 0;
 }
+
+/**
+ * Color del uso del cupo: verde hasta 30 %, amarillo de 31 % a 55 %, rojo por encima de 55 %.
+ * Se redondea igual que el porcentaje que se muestra.
+ */
+export function utilTone(used: number): 'ok' | 'warn' | 'danger' {
+  const pct = Math.round(used);
+  return pct <= 30 ? 'ok' : pct <= 55 ? 'warn' : 'danger';
+}

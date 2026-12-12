@@ -931,10 +931,10 @@ a.link-btn {
   background: var(--accent);
 }
 .hbar__track.is-warn i {
-  background: var(--orange);
+  background: var(--yellow);
 }
 .hbar__track.is-danger i {
-  background: var(--danger-line);
+  background: var(--danger);
 }
 .hbar__sub {
   grid-column: 1 / -1;
