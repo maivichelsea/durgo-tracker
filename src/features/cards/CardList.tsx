@@ -76,9 +76,6 @@ function CreditFigures({ card, debt, due }: { card: Card; debt: number; due?: Re
       </span>
       <span className="citem__dates">
         <span>
-          Corte <b>{shortDate(cycle.cut)}</b>
-        </span>
-        <span>
           Pago <b>{shortDate(due?.pay ?? cycle.pay)}</b>
         </span>
         {due && <DueTag due={due} />}

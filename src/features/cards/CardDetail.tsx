@@ -52,7 +52,7 @@ export function CardDetail({ card, onBack }: Props) {
     <section className="detail" aria-labelledby="detail-title">
       <header className="detail__head">
         {onBack && (
-          <IconButton label="Ver todas las tarjetas" onClick={onBack} className="detail__back">
+          <IconButton label="Ver todas las cuentas" onClick={onBack} className="detail__back">
             <Icon name="arrowLeft" />
           </IconButton>
         )}
@@ -88,6 +88,11 @@ export function CardDetail({ card, onBack }: Props) {
           </Button>
         )}
       </div>
+
+      <button type="button" className="link-btn import-link" onClick={() => useUI.getState().openImport(card.id)}>
+        <Icon name="download" size={16} />
+        Importar extracto en PDF
+      </button>
 
       <FeeRow card={card} movements={all} />
 
@@ -173,14 +178,6 @@ function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: num
       <div className="facts">
         <div className="fact">
           <span className="fact__icon">
-            <Icon name="scissors" size={16} />
-          </span>
-          <span className="fact__label">Corte</span>
-          <span className="fact__value">{shortDate(cycle.cut)}</span>
-          <span className="fact__sub">{inDays(cycle.daysToCut)}</span>
-        </div>
-        <div className="fact">
-          <span className="fact__icon">
             <Icon name="calendar" size={16} />
           </span>
           <span className="fact__label">Pago límite</span>
@@ -224,14 +221,14 @@ function DueLine({ due }: { due: NonNullable<ReturnType<typeof upcomingDues>[num
   if (due.status === 'open') {
     return (
       <p className="due-line">
-        El corte del <b>{shortDate(due.cut)}</b> aún no llega: lo que compres hasta ese día se paga el {shortDate(due.pay)}.
+        El extracto que se paga el <b>{shortDate(due.pay)}</b> aún no sale.
       </p>
     );
   }
   if (due.status === 'none' || due.status === 'unknown') return null;
   return (
     <p className={`due-line due-line--${due.status}`}>
-      Extracto del {shortDate(due.cut)}
+      Extracto
       {due.estimated ? ' (aprox.)' : ''}: <b className="amt tnum">{cop(due.statement)}</b>
       {due.paid > 0 && (
         <>

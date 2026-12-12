@@ -20,13 +20,15 @@ import { CalendarPage } from '../features/calendar/CalendarPage';
 import { InsightsPage } from '../features/insights/InsightsPage';
 import { CategoriesPage } from '../features/categories/CategoriesPage';
 import { CategorySheet } from '../features/categories/CategorySheet';
+import { CashSheet } from '../features/home/CashSheet';
+import { ImportSheet } from '../features/import/ImportSheet';
 import { setTheme, THEME_LABEL, useTheme, type Theme } from '../lib/theme';
 import { go, href, useRoute, type Route } from './router';
 import { useUI } from './ui';
 
 const NAV: { route: Route; label: string; icon: IconName }[] = [
   { route: { name: 'home' }, label: 'Inicio', icon: 'home' },
-  { route: { name: 'cards' }, label: 'Tarjetas', icon: 'card' },
+  { route: { name: 'cards' }, label: 'Cuentas', icon: 'wallet' },
   { route: { name: 'movements' }, label: 'Movimientos', icon: 'list' },
   { route: { name: 'calendar' }, label: 'Calendario', icon: 'calendar' },
   { route: { name: 'insights' }, label: 'Análisis', icon: 'chart' },
@@ -161,6 +163,8 @@ export default function App() {
 
       <MovementSheet />
       <CategorySheet />
+      <CashSheet />
+      <ImportSheet />
       <CardForm
         open={!!ui.cardSheet}
         card={ui.cardSheet?.card}
@@ -200,8 +204,8 @@ function Welcome({ onAdd, onSignIn }: { onAdd: () => void; onSignIn?: () => void
       </div>
       <h1>Todas tus tarjetas, en un solo lugar.</h1>
       <p className="muted">
-        Agrega tus tarjetas de crédito y débito, billeteras digitales y efectivo. Durgo te muestra tu deuda, el cupo disponible, las fechas de corte y
-        pago, y lo que te falta para no pagar cuota de manejo.
+        Agrega tus tarjetas de crédito y débito, y billeteras digitales (tu efectivo se lleva aparte). Durgo te muestra tu deuda, el cupo disponible, las fechas de
+        pago y lo que te falta para no pagar cuota de manejo.
       </p>
       <Button onClick={onAdd}>
         <Icon name="plus" size={16} strokeWidth={2.2} />

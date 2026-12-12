@@ -1,7 +1,7 @@
 {
   "name": "Durgo",
   "short_name": "Durgo",
-  "description": "Tus tarjetas, saldos, fechas de corte y movimientos en un solo lugar.",
+  "description": "Tus cuentas, tarjetas, saldos, fechas de pago y movimientos en un solo lugar.",
   "lang": "es-CO",
   "start_url": "./",
   "scope": "./",

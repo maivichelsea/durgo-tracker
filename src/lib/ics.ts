@@ -25,13 +25,13 @@ function event(uid: string, title: string, date: Date, day: number, remindDays: 
 }
 
 /**
- * Calendario con el pago y el corte mensuales de una tarjeta de crédito.
+ * Calendario con la fecha de pago mensual de una tarjeta de crédito (el corte no se exporta: solo importa el pago).
  * Al abrirlo, el calendario del teléfono o del PC crea los eventos con sus alarmas:
  * es el recordatorio que funciona aunque Durgo esté cerrado.
  */
 export function creditCalendar(card: Card): string {
   const c = card.credit!;
-  const { cut, pay } = creditCycle(c.cutDay, c.payDay);
+  const { pay } = creditCycle(c.cutDay, c.payDay);
   const name = `${card.name}${card.last4 ? ` •${card.last4}` : ''}`;
   const lines = [
     'BEGIN:VCALENDAR',
@@ -39,7 +39,6 @@ export function creditCalendar(card: Card): string {
     'PRODID:-//Durgo//Tarjetas//ES',
     'CALSCALE:GREGORIAN',
     ...event(`${card.id}-pay`, `Pagar ${name}`, pay, c.payDay, card.remindDays, 'Fecha límite de pago (Durgo)'),
-    ...event(`${card.id}-cut`, `Corte ${name}`, cut, c.cutDay, 0, 'Fecha de corte (Durgo)'),
     'END:VCALENDAR',
   ];
   return lines.join('\r\n');

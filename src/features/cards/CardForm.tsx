@@ -21,7 +21,8 @@ interface Props {
   onSaved?: (id: string) => void;
 }
 
-const KINDS: CardKind[] = ['credit', 'debit', 'wallet', 'cash'];
+// El efectivo no es una tarjeta: es un saldo aparte (ver Inicio).
+const KINDS: CardKind[] = ['credit', 'debit', 'wallet'];
 const REMIND = [0, 1, 2, 3, 5, 7];
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 

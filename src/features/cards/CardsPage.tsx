@@ -3,7 +3,7 @@ import { Button, Segmented } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { PageHead } from '../../components/Page';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { sortedCards, useStore } from '../../store/useStore';
+import { realCards, useStore } from '../../store/useStore';
 import { go } from '../../app/router';
 import { useUI } from '../../app/ui';
 import { CardArt } from './CardArt';
@@ -18,7 +18,7 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
   const rawCards = useStore((s) => s.cards);
   const movements = useStore((s) => s.movements);
   const openCard = useUI((s) => s.openCard);
-  const cards = useMemo(() => sortedCards(rawCards), [rawCards]);
+  const cards = useMemo(() => realCards(rawCards), [rawCards]);
   // Lista y detalle lado a lado solo si caben bien junto a la barra lateral.
   const wide = useMediaQuery('(min-width: 1180px)');
   const [view, setViewState] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'stack'));
@@ -36,8 +36,8 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
 
   const head = (
     <PageHead
-      title="Tarjetas"
-      subtitle={`${cards.length} ${cards.length === 1 ? 'tarjeta o cuenta' : 'tarjetas y cuentas'}`}
+      title="Cuentas"
+      subtitle={`${cards.length} ${cards.length === 1 ? 'cuenta' : 'cuentas'}: tarjetas, cuentas de banco y billeteras`}
       actions={
         <>
           <Segmented
@@ -65,7 +65,7 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
         <div className="stack-wrap">
           <CardStack cards={cards} selectedId={selected?.id ?? null} onSelect={select} />
         </div>
-        {!selected && <p className="stack-hint muted">Toca una tarjeta para ver su detalle y movimientos.</p>}
+        {!selected && <p className="stack-hint muted">Toca una cuenta para ver su detalle y movimientos.</p>}
       </>
     ) : (
       <CardList cards={cards} movements={movements} selectedId={selected?.id ?? null} onSelect={select} />
@@ -109,7 +109,7 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
           ) : (
             <div className="placeholder">
               <Icon name="card" size={30} strokeWidth={1.5} />
-              <p>Elige una tarjeta para ver su detalle y todos sus movimientos.</p>
+              <p>Elige una cuenta para ver su detalle y todos sus movimientos.</p>
             </div>
           )}
         </div>

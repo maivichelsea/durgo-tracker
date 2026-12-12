@@ -122,6 +122,10 @@ export function MovementsPage({ cardId }: { cardId?: string }) {
         subtitle={`${all.length} ${all.length === 1 ? 'registrado' : 'registrados'} en total`}
         actions={
           <>
+            <Button size="sm" variant="secondary" onClick={() => useUI.getState().openImport(card?.id)}>
+              <Icon name="download" size={16} />
+              Importar extracto
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => go({ name: 'categories' })}>
               <Icon name="tag" size={16} />
               Categorías
@@ -143,7 +147,7 @@ export function MovementsPage({ cardId }: { cardId?: string }) {
               value={card?.id ?? ''}
               onChange={(e) => go(e.target.value ? { name: 'movements', cardId: e.target.value } : { name: 'movements' }, true)}
             >
-              <option value="">Todas las tarjetas</option>
+              <option value="">Todas las cuentas</option>
               {cards.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

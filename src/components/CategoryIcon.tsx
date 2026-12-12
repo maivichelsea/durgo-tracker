@@ -31,6 +31,7 @@ export function ServiceLogo({ service, size = 36 }: { service: Service; size?: n
 }
 
 export function CategoryBadge({ category, size = 36 }: { category: Category; size?: number }) {
+  if (category.service) return <ServiceLogo service={category.service} size={size} />;
   return (
     <span
       className="cat-icon"

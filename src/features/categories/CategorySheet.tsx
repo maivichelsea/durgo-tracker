@@ -4,17 +4,14 @@ import { Field } from '../../components/fields';
 import { Icon, type IconName } from '../../components/Icon';
 import { ResponsiveSheet } from '../../components/Sheet';
 import { CategoryBadge } from '../../components/CategoryIcon';
-import { allCategories, CATEGORY_ICONS, toCategory } from '../../data/categories';
+import { allCategories, CATEGORY_ICONS, SERVICE_ICON_PREFIX, serviceFromIcon, toCategory } from '../../data/categories';
+import { SERVICES } from '../../data/services';
+import { ServiceLogo } from '../../components/CategoryIcon';
 import { useStore } from '../../store/useStore';
 import { useUI, type CategorySheetState } from '../../app/ui';
 
 const TONES = [0, 1, 2, 3, 4, 5, 6, 7];
-const norm = (s: string) =>
-  s
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
+const norm = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Hoja global para crear o editar una categoría propia. */
 export function CategorySheet() {
@@ -32,7 +29,9 @@ function CategorySheetBody({ state, onClose }: { state: CategorySheetState; onCl
 
   const [kind, setKind] = useState<'expense' | 'income'>(editing?.kind ?? ('kind' in state ? state.kind : 'expense'));
   const [label, setLabel] = useState(editing?.label ?? '');
-  const [icon, setIcon] = useState<IconName>(editing ? toCategory(editing).icon : 'tag');
+  // Ícono: uno de la lista o el logo de un servicio ("svc:netflix").
+  const [icon, setIcon] = useState<string>(editing ? (serviceFromIcon(editing.icon) ? editing.icon : toCategory(editing).icon) : 'tag');
+  const [logos, setLogos] = useState(!!(editing && serviceFromIcon(editing.icon)));
   const [tone, setTone] = useState(editing?.tone ?? 2);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -50,7 +49,13 @@ function CategorySheetBody({ state, onClose }: { state: CategorySheetState; onCl
     if (editing) {
       const before = editing;
       store.updateCategory(editing.id, input);
-      toast({ text: 'Categoría actualizada', action: { label: 'Deshacer', run: () => useStore.getState().updateCategory(before.id, before) } });
+      toast({
+        text: 'Categoría actualizada',
+        action: {
+          label: 'Deshacer',
+          run: () => useStore.getState().updateCategory(before.id, before),
+        },
+      });
     } else {
       const id = store.addCategory(input);
       if ('onCreated' in state) state.onCreated?.(id);
@@ -66,19 +71,33 @@ function CategorySheetBody({ state, onClose }: { state: CategorySheetState; onCl
       toast({
         text: `Categoría “${editing.label}” eliminada`,
         tone: 'info',
-        action: { label: 'Deshacer', run: () => useStore.getState().restoreCategory(gone.category, gone.movementIds) },
+        action: {
+          label: 'Deshacer',
+          run: () => useStore.getState().restoreCategory(gone.category, gone.movementIds),
+        },
       });
     }
     onClose();
   }
 
-  const preview = { id: 'preview', label: label.trim() || 'Nueva categoría', icon, tone };
+  const service = serviceFromIcon(icon);
+  const preview = {
+    id: 'preview',
+    label: label.trim() || 'Nueva categoría',
+    icon: (service ? 'tag' : icon) as IconName,
+    tone,
+    service: service ?? undefined,
+  };
 
   const footer = confirmDelete ? (
     <div className="confirm">
       <p>
         ¿Eliminar “{editing?.label}”?{' '}
-        {uses === 0 ? 'No tiene movimientos.' : uses === 1 ? 'Un movimiento queda sin categoría (no se borra).' : `${uses} movimientos quedan sin categoría (no se borran).`}
+        {uses === 0
+          ? 'No tiene movimientos.'
+          : uses === 1
+            ? 'Un movimiento queda sin categoría (no se borra).'
+            : `${uses} movimientos quedan sin categoría (no se borran).`}
       </p>
       <div className="confirm__actions">
         <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
@@ -145,44 +164,90 @@ function CategorySheetBody({ state, onClose }: { state: CategorySheetState; onCl
           )}
         </Field>
 
-        <fieldset className="form__group">
-          <legend className="field__label">Color</legend>
-          <div className="tone-row" role="radiogroup" aria-label="Color">
-            {TONES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="radio"
-                aria-checked={t === tone}
-                aria-label={`Color ${t + 1}`}
-                className={`tone ${t === tone ? 'is-on' : ''}`}
-                style={{ background: `var(--c${t}-bg)`, color: `var(--c${t}-fg)` }}
-                onClick={() => setTone(t)}
-              >
-                {t === tone && <Icon name="check" size={14} />}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        {!service && (
+          <fieldset className="form__group">
+            <legend className="field__label">Color</legend>
+            <div className="tone-row" role="radiogroup" aria-label="Color">
+              {TONES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="radio"
+                  aria-checked={t === tone}
+                  aria-label={`Color ${t + 1}`}
+                  className={`tone ${t === tone ? 'is-on' : ''}`}
+                  style={{
+                    background: `var(--c${t}-bg)`,
+                    color: `var(--c${t}-fg)`,
+                  }}
+                  onClick={() => setTone(t)}
+                >
+                  {t === tone && <Icon name="check" size={14} />}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
-        <fieldset className="form__group">
-          <legend className="field__label">Ícono</legend>
-          <div className="icon-grid" role="radiogroup" aria-label="Ícono">
-            {CATEGORY_ICONS.map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="radio"
-                aria-checked={name === icon}
-                aria-label={name}
-                className={`icon-pick ${name === icon ? 'is-on' : ''}`}
-                onClick={() => setIcon(name)}
-              >
-                <Icon name={name} size={18} />
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <Segmented
+          label="Tipo de ícono"
+          className="seg--block"
+          size="sm"
+          options={[
+            { value: 'icons', label: 'Íconos' },
+            { value: 'logos', label: 'Logos de servicios' },
+          ]}
+          value={logos ? 'logos' : 'icons'}
+          onChange={(v) => setLogos(v === 'logos')}
+        />
+
+        {logos ? (
+          <fieldset className="form__group">
+            <legend className="sr-only">Logo</legend>
+            <div className="logo-grid" role="radiogroup" aria-label="Logo de servicio">
+              {SERVICES.map((sv) => {
+                const value = SERVICE_ICON_PREFIX + sv.id;
+                return (
+                  <button
+                    key={sv.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === icon}
+                    className={`logo-pick ${value === icon ? 'is-on' : ''}`}
+                    onClick={() => {
+                      setIcon(value);
+                      // Sin nombre aún: se propone el del servicio.
+                      if (!label.trim()) setLabel(sv.name);
+                      setError('');
+                    }}
+                  >
+                    <ServiceLogo service={sv} size={34} />
+                    <span>{sv.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : (
+          <fieldset className="form__group">
+            <legend className="sr-only">Ícono</legend>
+            <div className="icon-grid" role="radiogroup" aria-label="Ícono">
+              {CATEGORY_ICONS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="radio"
+                  aria-checked={name === icon}
+                  aria-label={name}
+                  className={`icon-pick ${name === icon ? 'is-on' : ''}`}
+                  onClick={() => setIcon(name)}
+                >
+                  <Icon name={name} size={18} />
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </form>
     </ResponsiveSheet>
   );

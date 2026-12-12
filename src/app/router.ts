@@ -18,7 +18,8 @@ export function parse(hash: string): Route {
   const [a, b] = path.split('/');
   const q = new URLSearchParams(query);
   switch (a) {
-    case 'tarjetas':
+    case 'cuentas':
+    case 'tarjetas': // enlaces antiguos
       return { name: 'cards', id: b || undefined };
     case 'movimientos':
       return { name: 'movements', cardId: q.get('tarjeta') ?? undefined };
@@ -38,7 +39,7 @@ export function href(r: Route): string {
     case 'home':
       return '#/';
     case 'cards':
-      return r.id ? `#/tarjetas/${r.id}` : '#/tarjetas';
+      return r.id ? `#/cuentas/${r.id}` : '#/cuentas';
     case 'movements':
       return r.cardId ? `#/movimientos?tarjeta=${r.cardId}` : '#/movimientos';
     case 'calendar':

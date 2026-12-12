@@ -87,7 +87,7 @@ export function CardStack({ cards, selectedId, onSelect }: Props) {
               opacity: hidden ? 0 : 1,
               pointerEvents: hidden ? 'none' : undefined,
             }}
-            aria-label={open && !isSel ? 'Ver todas las tarjetas' : label}
+            aria-label={open && !isSel ? 'Ver todas las cuentas' : label}
             aria-pressed={isSel}
             tabIndex={open && !isSel && pileIndex[i] > 0 ? -1 : 0}
             onClick={() => onSelect(isSel || (open && !isSel) ? null : card.id)}

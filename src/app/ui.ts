@@ -18,6 +18,9 @@ interface UIState {
   movementSheet: MovementSheetState | null;
   cardSheet: { card: Card | null } | null;
   accountOpen: boolean;
+  cashOpen: boolean;
+  /** Importar extracto (con la cuenta sugerida). */
+  importSheet: { cardId?: string } | null;
   categorySheet: CategorySheetState | null;
   toasts: Toast[];
   openMovement: (s?: MovementSheetState) => void;
@@ -25,6 +28,9 @@ interface UIState {
   openCard: (card?: Card | null) => void;
   closeCard: () => void;
   setAccount: (open: boolean) => void;
+  setCash: (open: boolean) => void;
+  openImport: (cardId?: string) => void;
+  closeImport: () => void;
   openCategory: (s: CategorySheetState) => void;
   closeCategory: () => void;
   toast: (t: Omit<Toast, 'id'>) => void;
@@ -37,6 +43,8 @@ export const useUI = create<UIState>((set, get) => ({
   movementSheet: null,
   cardSheet: null,
   accountOpen: false,
+  cashOpen: false,
+  importSheet: null,
   categorySheet: null,
   toasts: [],
   openMovement: (s = {}) => set({ movementSheet: s }),
@@ -44,6 +52,9 @@ export const useUI = create<UIState>((set, get) => ({
   openCard: (card = null) => set({ cardSheet: { card } }),
   closeCard: () => set({ cardSheet: null }),
   setAccount: (accountOpen) => set({ accountOpen }),
+  setCash: (cashOpen) => set({ cashOpen }),
+  openImport: (cardId) => set({ importSheet: { cardId } }),
+  closeImport: () => set({ importSheet: null }),
   openCategory: (categorySheet) => set({ categorySheet }),
   closeCategory: () => set({ categorySheet: null }),
   toast: (t) => {

@@ -33,10 +33,9 @@ export function CalendarPage() {
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
 
   const events = useMemo(() => {
-    const byCard = new Map(cards.map((c) => [c.id, c]));
-    // Antes de registrar la tarjeta, Durgo no sabe nada de ella: no se muestran esos cortes.
-    return monthEvents(credit, movements, ym.y, ym.m).filter((e) => e.date >= byCard.get(e.cardId)!.createdAt.slice(0, 10) || e.type === 'pay');
-  }, [credit, cards, movements, ym]);
+    // Solo fechas de pago: los cortes no se muestran.
+    return monthEvents(credit, movements, ym.y, ym.m).filter((e) => e.type === 'pay');
+  }, [credit, movements, ym]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -60,14 +59,14 @@ export function CalendarPage() {
         <PageHead title="Calendario" />
         <EmptyState
           icon={<Icon name="calendar" size={28} strokeWidth={1.5} />}
-          title="Sin fechas de corte ni de pago"
+          title="Sin fechas de pago"
           action={
             <Button size="sm" onClick={() => openCard()}>
               Agregar tarjeta de crédito
             </Button>
           }
         >
-          Cuando agregues una tarjeta de crédito, aquí verás sus cortes y pagos de cada mes.
+          Cuando agregues una tarjeta de crédito, aquí verás su fecha de pago de cada mes.
         </EmptyState>
       </div>
     );
@@ -75,7 +74,7 @@ export function CalendarPage() {
 
   return (
     <div className="page">
-      <PageHead title="Calendario" subtitle="Cortes y fechas límite de pago de tus tarjetas de crédito." />
+      <PageHead title="Calendario" subtitle="Fechas límite de pago de tus tarjetas de crédito." />
 
       <div className="cal-layout">
         <section className="cal" aria-label={`Calendario de ${monthLabel(first)}`}>
@@ -110,7 +109,7 @@ export function CalendarPage() {
             {cells.map((iso, i) => {
               if (!iso) return <span key={i} className="cal__cell is-empty" aria-hidden="true" />;
               const evs = byDate.get(iso) ?? [];
-              const label = `${dayLabel(iso)}${evs.length ? `: ${evs.map((e) => `${e.type === 'cut' ? 'corte' : 'pago'} ${cardName(cards, e.cardId)}`).join(', ')}` : ''}`;
+              const label = `${dayLabel(iso)}${evs.length ? `: ${evs.map((e) => `pago ${cardName(cards, e.cardId)}`).join(', ')}` : ''}`;
               return (
                 <button
                   key={iso}
@@ -134,9 +133,6 @@ export function CalendarPage() {
           </div>
 
           <div className="cal__legend" aria-hidden="true">
-            <span>
-              <i className="mark mark--cut" /> Corte
-            </span>
             <span>
               <i className="mark mark--pay mark--pending" /> Pago pendiente
             </span>
@@ -195,13 +191,11 @@ function EventRow({ e, card }: { e: CalendarEvent; card: Card }) {
         <CardSwatch card={card} />
         <span className="event__text">
           <span className="event__title">
-            {e.type === 'cut' ? 'Corte' : 'Pago límite'} · {card.name}
+            Pago límite · {card.name}
           </span>
           <span className="event__sub">
-            {e.type === 'cut' ? (
-              'Cierra el ciclo de compras'
-            ) : e.due.status === 'open' ? (
-              `Paga lo comprado hasta el corte del ${e.due.cut.getDate()}`
+            {e.type === 'cut' ? null : e.due.status === 'open' ? (
+              'El extracto aún no sale'
             ) : e.due.status === 'unknown' ? (
               'Antes de que registraras la tarjeta'
             ) : e.due.statement > 0 ? (

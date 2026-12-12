@@ -213,7 +213,7 @@ export function InsightsPage() {
 
         <section className="chart-card">
           <div className="chart-card__head">
-            <h2>Gastos por tarjeta</h2>
+            <h2>Gastos por cuenta</h2>
           </div>
           <p className="chart-card__caption">En {periodLabel}. Muestra dónde se concentran tus compras.</p>
           {byCard.length ? (

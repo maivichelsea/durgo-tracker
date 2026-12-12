@@ -62,6 +62,8 @@ interface State {
   sync: SyncMeta;
 
   addCard: (input: CardInput) => string;
+  /** Id de la cuenta de efectivo; la crea (en $0) si aún no existe. */
+  ensureCash: () => string;
   /** Si cambia el saldo (sin cambiar el tipo), se registra un ajuste con la diferencia en vez de reescribir el historial. */
   updateCard: (id: string, input: CardInput) => void;
   removeCard: (id: string) => void;
@@ -102,6 +104,22 @@ export const useStore = create<State>()(
         const card: Card = { ...input, id, order, baseBalance: balance, createdAt: t, updatedAt: t, photoPath: null };
         setState((s) => ({ cards: [...s.cards, card], sync: markDirty(s, [[id, 'cards']]) }));
         return id;
+      },
+      ensureCash: () => {
+        const existing = sortedCards(getState().cards).find((c) => c.kind === 'cash');
+        if (existing) return existing.id;
+        return getState().addCard({
+          kind: 'cash',
+          name: 'Efectivo',
+          issuer: '',
+          last4: '',
+          photo: null,
+          color: 6,
+          balance: 0,
+          credit: null,
+          fee: { mode: 'none', amount: 0, threshold: 0 },
+          remindDays: 0,
+        });
       },
       updateCard: (id, { balance, ...input }) =>
         setState((s) => {
@@ -286,3 +304,28 @@ export const useStore = create<State>()(
 );
 
 export const sortedCards = (cards: Card[]) => [...cards].sort((a, b) => a.order - b.order);
+
+/** Tarjetas y cuentas que se muestran como tarjeta (el efectivo va aparte). */
+export const realCards = (cards: Card[]) => sortedCards(cards).filter((c) => c.kind !== 'cash');
+
+/** Id provisional para elegir "Efectivo" antes de que exista su cuenta. */
+export const CASH_DRAFT_ID = 'cash:new';
+
+/** Cuenta de efectivo provisional (para el formulario); se vuelve real al guardar. */
+export const cashDraft = (): Card => ({
+  id: CASH_DRAFT_ID,
+  kind: 'cash',
+  name: 'Efectivo',
+  issuer: '',
+  last4: '',
+  photo: null,
+  color: 6,
+  baseBalance: 0,
+  credit: null,
+  fee: { mode: 'none', amount: 0, threshold: 0 },
+  remindDays: 0,
+  createdAt: '',
+  updatedAt: '',
+  photoPath: null,
+  order: Number.MAX_SAFE_INTEGER,
+});

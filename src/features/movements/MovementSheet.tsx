@@ -7,10 +7,10 @@ import { ResponsiveSheet } from '../../components/Sheet';
 import { addDays, toISO, today } from '../../lib/dates';
 import { currentBalance, kindLabel, movementDelta, typeLabel } from '../../lib/finance';
 import { cop } from '../../lib/money';
-import { sortedCards, uid, useStore, type MovementInput } from '../../store/useStore';
+import { cashDraft, CASH_DRAFT_ID, sortedCards, uid, useStore, type MovementInput } from '../../store/useStore';
 import { lastCard, rememberCard, useUI, type MovementSheetState } from '../../app/ui';
 import { categoriesFor, type Category } from '../../data/categories';
-import { detectService, POPULAR_SERVICES } from '../../data/services';
+import { detectService, POPULAR_SERVICES, SERVICES } from '../../data/services';
 import { CategoryBadge, ServiceLogo } from '../../components/CategoryIcon';
 import { skin } from '../cards/meta';
 
@@ -40,7 +40,13 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const custom = useStore((s) => s.categories);
   const openCategory = useUI((s) => s.openCategory);
   const toast = useUI((s) => s.toast);
-  const cards = useMemo(() => sortedCards(rawCards), [rawCards]);
+  // El efectivo siempre se puede elegir: si aún no tiene cuenta, se crea al guardar.
+  const cards = useMemo(() => {
+    const list = sortedCards(rawCards);
+    const real = list.filter((c) => c.kind !== 'cash');
+    const cash = list.filter((c) => c.kind === 'cash');
+    return [...real, ...(cash.length ? cash : real.length ? [cashDraft()] : [])];
+  }, [rawCards]);
   const accounts = cards.filter((c) => c.kind !== 'credit');
 
   const editing = 'movement' in state ? state.movement : null;
@@ -80,10 +86,12 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   // Si la persona ya eligió categoría, no se cambia sola al escribir la descripción.
   const [categoryTouched, setCategoryTouched] = useState(!!editing?.category);
   const [allCategories, setAllCategories] = useState(false);
+  const [allServices, setAllServices] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const card = cards.find((c) => c.id === cardId) ?? null;
+  const pickedCard = card;
   const cash = cards.find((c) => c.kind === 'cash' && c.id !== cardId) ?? null;
   const to = atm ? cash : (cards.find((c) => c.id === toId && c.id !== cardId) ?? null);
 
@@ -159,28 +167,17 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     return !Object.keys(e).length;
   }
 
+  /** El efectivo provisional se vuelve una cuenta real en el momento de guardar. */
+  function resolve(c: Card): Card {
+    if (c.id !== CASH_DRAFT_ID) return c;
+    const id = useStore.getState().ensureCash();
+    return useStore.getState().cards.find((x) => x.id === id)!;
+  }
+
   /** Crea las partes de una transferencia y devuelve el id de una (borrarla borra todas). */
   function createTransfer(from: Card, amountValue: number): { firstId: string; text: string } {
     const store = useStore.getState();
-    let dest = to;
-    let created = '';
-    if (atm && !dest) {
-      // Retiro sin cuenta de efectivo: se crea una para que el dinero tenga a dónde llegar.
-      const id = store.addCard({
-        kind: 'cash',
-        name: 'Efectivo',
-        issuer: '',
-        last4: '',
-        photo: null,
-        color: 6,
-        balance: 0,
-        credit: null,
-        fee: { mode: 'none', amount: 0, threshold: 0 },
-        remindDays: 0,
-      });
-      dest = useStore.getState().cards.find((c) => c.id === id)!;
-      created = ' · creamos tu cuenta Efectivo';
-    }
+    const dest = resolve(to ?? cashDraft());
     const linkId = uid();
     const desc = description.trim();
     const base = { description: desc, category: null, linkId, date };
@@ -188,13 +185,14 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     store.addMovement({ ...base, cardId: dest!.id, kind: 'transfer', amount: amountValue });
     if (atm && fee) store.addMovement({ cardId: from.id, kind: 'expense', amount: fee, description: 'Comisión cajero', category: 'fees', linkId, date });
     const what = atm ? 'Retiro' : dest!.kind === 'credit' ? 'Pago' : 'Transferencia';
-    return { firstId, text: `${what} de ${cop(amountValue)}: ${from.name} → ${dest!.name}${atm && fee ? ` · comisión ${cop(fee)}` : ''}${created}` };
+    return { firstId, text: `${what} de ${cop(amountValue)}: ${from.name} → ${dest!.name}${atm && fee ? ` · comisión ${cop(fee)}` : ''}` };
   }
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
-    if (!validate() || !card || !amount) return;
+    if (!validate() || !pickedCard || !amount) return;
     const store = useStore.getState();
+    const card = resolve(pickedCard);
     rememberCard(card.id);
     const replacesGroup = !!editing && (isTransferEdit || type === 'transfer');
 
@@ -323,7 +321,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
                 <span className="switch" aria-hidden="true" />
                 <span className="switch-row__text">
                   <b>Retiro en cajero</b>
-                  <span>El dinero pasa a tu efectivo{cash ? '' : ' (creamos la cuenta Efectivo)'} y puedes anotar la comisión.</span>
+                  <span>El dinero pasa a tu efectivo y puedes anotar la comisión.</span>
                 </span>
               </label>
 
@@ -418,8 +416,8 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
           {validCategory === 'subscriptions' && (
             <fieldset className="form__group">
               <legend className="field__label">Servicio</legend>
-              <div className="services" aria-label="Servicios frecuentes">
-                {POPULAR_SERVICES.map((sv) => {
+              <div className={`services ${allServices ? 'services--all' : ''}`} aria-label="Servicios">
+                {(allServices ? SERVICES : POPULAR_SERVICES).map((sv) => {
                   const on = detectService(description)?.id === sv.id;
                   return (
                     <button key={sv.id} type="button" className={`service ${on ? 'is-on' : ''}`} aria-pressed={on} onClick={() => setDescription(sv.name)}>
@@ -429,7 +427,9 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
                   );
                 })}
               </div>
-              <p className="field__hint">¿Otro? Escríbelo en la descripción: reconocemos más de 50 servicios.</p>
+              <button type="button" className="link-btn" onClick={() => setAllServices(!allServices)} aria-expanded={allServices}>
+                {allServices ? 'Ver menos' : `Ver los ${SERVICES.length} servicios`}
+              </button>
             </fieldset>
           )}
 

@@ -44,6 +44,10 @@ describe('categorías propias', () => {
     expect(categoryById('u1', [own])?.label).toBe('Gimnasio');
     expect(categoryById('u1')).toBeNull();
   });
+  it('puede usar el logo de un servicio como ícono', () => {
+    expect(categoryById('u1', [{ ...own, icon: 'svc:netflix' }])?.service?.id).toBe('netflix');
+    expect(categoryById('u1', [{ ...own, icon: 'svc:nope' }])?.service).toBeUndefined();
+  });
   it('un ícono desconocido cae en uno seguro', () => {
     expect(categoryById('u1', [{ ...own, icon: 'nope' }])?.icon).toBe('tag');
   });

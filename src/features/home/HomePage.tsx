@@ -5,7 +5,7 @@ import { Amount, Section } from '../../components/Page';
 import { shortDate, toISO, today } from '../../lib/dates';
 import { currentBalance, monthSummary, shiftMonth, sortMovements, upcomingDues, type PaymentDue } from '../../lib/finance';
 import { sortedCards, useStore } from '../../store/useStore';
-import { go, href } from '../../app/router';
+import { href } from '../../app/router';
 import { useUI } from '../../app/ui';
 import { CardSwatch } from '../movements/MovementSheet';
 import { MovementList } from '../movements/MovementList';
@@ -19,6 +19,7 @@ export function HomePage() {
 
   const totals = useMemo(() => {
     let money = 0;
+    let cash = 0;
     let debt = 0;
     let limit = 0;
     for (const c of cards) {
@@ -26,10 +27,12 @@ export function HomePage() {
       if (c.kind === 'credit') {
         debt += b;
         limit += c.credit?.limit ?? 0;
-      } else money += b;
+      } else if (c.kind === 'cash') cash += b;
+      else money += b;
     }
     const credit = cards.filter((c) => c.kind === 'credit').length;
-    return { money, debt, limit, available: limit - debt, used: limit > 0 ? (debt / limit) * 100 : 0, credit, accounts: cards.length - credit };
+    const accounts = cards.filter((c) => c.kind === 'debit' || c.kind === 'wallet').length;
+    return { money, cash, debt, limit, available: limit - debt, used: limit > 0 ? (debt / limit) * 100 : 0, credit, accounts };
   }, [cards, movements]);
 
   const dues = useMemo(() => upcomingDues(cards, movements), [cards, movements]);
@@ -73,16 +76,22 @@ export function HomePage() {
             </div>
             <div className="hero__side">
               <Stat label="Cupo disponible" value={totals.available} />
-              {totals.accounts > 0 && <Stat label="En cuentas y efectivo" value={totals.money} />}
+              {totals.accounts > 0 && <Stat label="En cuentas" value={totals.money} />}
+              <Stat label="Efectivo" value={totals.cash} icon="cash" onClick={() => ui.setCash(true)} />
             </div>
           </>
         ) : (
-          <div className="hero__main">
-            <p className="hero__label">En cuentas y efectivo</p>
-            <p className="hero__value">
-              <Amount value={totals.money} />
-            </p>
-          </div>
+          <>
+            <div className="hero__main">
+              <p className="hero__label">En cuentas</p>
+              <p className="hero__value">
+                <Amount value={totals.money} />
+              </p>
+            </div>
+            <div className="hero__side">
+              <Stat label="Efectivo" value={totals.cash} icon="cash" onClick={() => ui.setCash(true)} />
+            </div>
+          </>
         )}
       </section>
 
@@ -96,8 +105,6 @@ export function HomePage() {
           // Si hay una tarjeta por pagar, se propone como destino.
           onClick={() => ui.openMovement({ kind: 'transfer', toId: dues.find((d) => d.remaining > 0)?.cardId })}
         />
-        <QuickAction icon="plus" label="Agregar tarjeta" onClick={() => ui.openCard()} />
-        <QuickAction icon="list" label="Movimientos" onClick={() => go({ name: 'movements' })} />
       </div>
 
       <div className="home__grid">
@@ -149,7 +156,7 @@ export function HomePage() {
 
         <div className="home__col">
           <Section
-            title="Tus tarjetas"
+            title="Tus cuentas"
             action={
               <a className="link-btn" href={href({ name: 'cards' })}>
                 Ver todas
@@ -157,7 +164,9 @@ export function HomePage() {
             }
           >
             <ul className="mini-cards">
-              {cards.map((c) => (
+              {cards
+                .filter((c) => c.kind !== 'cash')
+                .map((c) => (
                 <MiniCard key={c.id} card={c} balance={currentBalance(c, movements)} due={dues.find((d) => d.cardId === c.id)} />
               ))}
             </ul>
@@ -185,12 +194,23 @@ export function HomePage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="stat">
-      <span className="stat__label">{label}</span>
+function Stat({ label, value, icon, onClick }: { label: string; value: number; icon?: IconName; onClick?: () => void }) {
+  const body = (
+    <>
+      <span className="stat__label">
+        {icon && <Icon name={icon} size={14} />}
+        {label}
+      </span>
       <Amount value={value} className={`stat__value ${value < 0 ? 'neg' : ''}`} />
-    </div>
+    </>
+  );
+  return onClick ? (
+    <button type="button" className="stat stat--btn" onClick={onClick} aria-label={`${label}. Ver o corregir`}>
+      {body}
+      <Icon name="chevronRight" size={16} className="stat__chev" />
+    </button>
+  ) : (
+    <div className="stat">{body}</div>
   );
 }
 
@@ -229,7 +249,7 @@ function DueRow({ due, card }: { due: PaymentDue; card: Card }) {
         <span className="due__text">
           <span className="due__name">{card.name}</span>
           <span className="due__sub">
-            {due.status === 'open' ? `Corte el ${shortDate(due.cut)}` : `Extracto del ${shortDate(due.cut)}`}
+            {due.status === 'open' ? 'El extracto aún no sale' : 'Pago del extracto'}
           </span>
         </span>
         <span className="due__end">

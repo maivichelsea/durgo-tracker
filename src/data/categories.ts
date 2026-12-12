@@ -1,5 +1,6 @@
 import type { IconName } from '../components/Icon';
 import type { CustomCategory, MovementKind } from './types';
+import { SERVICES, type Service } from './services';
 
 export interface Category {
   /** Identificador estable: es lo que se guarda en el movimiento. No cambiarlo. */
@@ -12,7 +13,14 @@ export interface Category {
   hint?: string;
   /** Creada por la persona (se puede editar y eliminar). */
   custom?: boolean;
+  /** Si usa el logo de un servicio (Netflix, Spotify…) en vez de un ícono. */
+  service?: Service;
 }
+
+/** Ícono guardado como "svc:<id>" = logo de ese servicio. */
+export const SERVICE_ICON_PREFIX = 'svc:';
+export const serviceFromIcon = (icon: string) =>
+  icon.startsWith(SERVICE_ICON_PREFIX) ? (SERVICES.find((s) => s.id === icon.slice(SERVICE_ICON_PREFIX.length)) ?? null) : null;
 
 /** Íconos que se ofrecen al crear una categoría. */
 export const CATEGORY_ICONS: IconName[] = [
@@ -27,6 +35,7 @@ export const toCategory = (c: CustomCategory): Category => ({
   icon: (CATEGORY_ICONS as string[]).includes(c.icon) ? (c.icon as IconName) : 'tag',
   tone: Math.min(7, Math.max(0, c.tone | 0)),
   custom: true,
+  service: serviceFromIcon(c.icon) ?? undefined,
 });
 
 export const EXPENSE_CATEGORIES: Category[] = [
