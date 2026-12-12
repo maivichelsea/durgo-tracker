@@ -4,7 +4,7 @@ import { Amount } from '../../components/Page';
 import { shortDate } from '../../lib/dates';
 import { creditCycle, currentBalance, upcomingDues, utilTone } from '../../lib/finance';
 import { CardSwatch } from '../movements/MovementSheet';
-import { KIND_LABEL } from './meta';
+import { kindLabel } from './meta';
 import { DueTag } from './DueTag';
 
 interface Props {
@@ -21,7 +21,7 @@ export function CardList({ cards, movements, selectedId, onSelect }: Props) {
     <ul className="clist">
       {cards.map((c) => {
         const balance = currentBalance(c, movements);
-        const meta = [c.issuer, KIND_LABEL[c.kind], c.kind !== 'cash' && c.last4 ? `•••• ${c.last4}` : ''].filter(Boolean).join(' · ');
+        const meta = [c.issuer, kindLabel(c), c.kind !== 'cash' && c.last4 ? `•••• ${c.last4}` : ''].filter(Boolean).join(' · ');
         return (
           <li key={c.id}>
             <button type="button" className={`citem ${c.id === selectedId ? 'is-on' : ''}`} onClick={() => onSelect(c.id)} aria-current={c.id === selectedId || undefined}>

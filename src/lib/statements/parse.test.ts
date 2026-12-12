@@ -44,6 +44,11 @@ describe('extracto de tarjeta de crédito', () => {
   it('usa el valor de la transacción, no el saldo', () => {
     expect(rows.map((r) => r.amount)).toEqual([245900, 44900, 500000, 360000]);
   });
+  it('detecta las compras a cuotas', () => {
+    expect(rows.map((r) => r.installments?.total ?? 1)).toEqual([1, 1, 1, 12]);
+    expect(rows[3].installments).toEqual({ current: 3, total: 12 });
+  });
+
   it('los pagos entran', () => {
     expect(rows.map((r) => r.direction)).toEqual(['out', 'out', 'in', 'out']);
   });

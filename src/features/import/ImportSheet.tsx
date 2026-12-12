@@ -78,7 +78,12 @@ function ImportBody({ initialCardId, onClose }: { initialCardId?: string; onClos
     const ids = chosen
       .slice()
       .sort((a, b) => a.index - b.index)
-      .map((r) => store.addMovement(toMovement(card, r)));
+      .map((r) => {
+        const id = store.addMovement(toMovement(card, r));
+        // Compra a cuotas: el plan se arma desde la fecha de la compra (se puede ajustar en Diferidos o Cuotas).
+        if (r.direction === 'out' && r.installments) store.setInstallments(id, r.installments.total);
+        return id;
+      });
     toast({
       text: `${ids.length} ${ids.length === 1 ? 'movimiento importado' : 'movimientos importados'} en ${card.name}`,
       action: { label: 'Deshacer', run: () => ids.forEach((id) => useStore.getState().removeMovement(id)) },
@@ -225,6 +230,7 @@ function ImportBody({ initialCardId, onClose }: { initialCardId?: string; onClos
                   <span className="irow__title">{r.description}</span>
                   <span className="irow__sub">
                     {shortDate(fromISO(r.date))}
+                    {r.installments && r.direction === 'out' && <span> · {r.installments.total} cuotas</span>}
                     {r.duplicate && <span className="irow__dup"> · ya está registrado</span>}
                   </span>
                 </span>

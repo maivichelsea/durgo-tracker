@@ -168,6 +168,7 @@ export default function App() {
       <CardForm
         open={!!ui.cardSheet}
         card={ui.cardSheet?.card}
+        loan={ui.cardSheet?.loan}
         onClose={ui.closeCard}
         onSaved={(id) => {
           if (!ui.cardSheet?.card) go({ name: 'cards', id });

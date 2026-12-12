@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { Card } from '../../data/types';
+import type { Card, Movement } from '../../data/types';
 import { Button, IconButton } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState, PageHead } from '../../components/Page';
 import { dayLabel, fromISO, monthLabel, toISO, today } from '../../lib/dates';
-import { monthEvents, type CalendarEvent } from '../../lib/finance';
+import { minimumPayment, monthEvents, type CalendarEvent } from '../../lib/finance';
 import { downloadCalendar } from '../../lib/ics';
 import { sortedCards, useStore } from '../../store/useStore';
 import { href } from '../../app/router';
@@ -66,7 +66,7 @@ export function CalendarPage() {
             </Button>
           }
         >
-          Cuando agregues una tarjeta de crédito, aquí verás su fecha de pago de cada mes.
+          Cuando agregues una tarjeta de crédito o un crédito (Addi, Sistecrédito, Brilla…), aquí verás su fecha de pago de cada mes.
         </EmptyState>
       </div>
     );
@@ -74,7 +74,7 @@ export function CalendarPage() {
 
   return (
     <div className="page">
-      <PageHead title="Calendario" subtitle="Fechas límite de pago de tus tarjetas de crédito." />
+      <PageHead title="Calendario" subtitle="Fechas de pago de tus tarjetas de crédito y créditos." />
 
       <div className="cal-layout">
         <section className="cal" aria-label={`Calendario de ${monthLabel(first)}`}>
@@ -156,7 +156,7 @@ export function CalendarPage() {
           ) : (
             <ul className="events">
               {listed.map((e, i) => (
-                <EventRow key={i} e={e} card={cards.find((c) => c.id === e.cardId)!} />
+                <EventRow key={i} e={e} card={cards.find((c) => c.id === e.cardId)!} movements={movements} />
               ))}
             </ul>
           )}
@@ -180,8 +180,9 @@ export function CalendarPage() {
 
 const cardName = (cards: Card[], id: string) => cards.find((c) => c.id === id)?.name ?? '';
 
-function EventRow({ e, card }: { e: CalendarEvent; card: Card }) {
+function EventRow({ e, card, movements }: { e: CalendarEvent; card: Card; movements: Movement[] }) {
   const d = fromISO(e.date);
+  const min = e.type === 'pay' ? minimumPayment(card, movements, e.due) : null;
   return (
     <li>
       <a className="event" href={href({ name: 'cards', id: card.id })}>
@@ -191,10 +192,21 @@ function EventRow({ e, card }: { e: CalendarEvent; card: Card }) {
         <CardSwatch card={card} />
         <span className="event__text">
           <span className="event__title">
-            Pago límite · {card.name}
+            {card.credit?.type === 'loan' ? 'Cuota' : 'Pago límite'} · {card.name}
           </span>
           <span className="event__sub">
-            {e.type === 'cut' ? null : e.due.status === 'open' ? (
+            {e.type === 'cut' ? null : min ? (
+              <>
+                {card.credit?.type === 'loan' ? 'Cuota' : e.due.status === 'open' ? 'Mínimo (va en)' : 'Mínimo'} <Amount value={min.amount} />
+                {min.remaining > 0 && min.remaining < min.amount && (
+                  <>
+                    {' '}
+                    · falta <Amount value={min.remaining} />
+                  </>
+                )}
+                {' '}· total <Amount value={e.due.statement} />
+              </>
+            ) : e.due.status === 'open' ? (
               'El extracto aún no sale'
             ) : e.due.status === 'unknown' ? (
               'Antes de que registraras la tarjeta'

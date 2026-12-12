@@ -18,16 +18,28 @@ interface Props {
   onClose: () => void;
   /** Tarjeta a editar; sin ella, se crea una nueva. */
   card?: Card | null;
+  /** Cuenta nueva que arranca como crédito o préstamo. */
+  loan?: boolean;
   onSaved?: (id: string) => void;
 }
 
 // El efectivo no es una tarjeta: es un saldo aparte (ver Inicio).
-const KINDS: CardKind[] = ['credit', 'debit', 'wallet'];
+// "Crédito o préstamo" se guarda como crédito (misma lógica de deuda) con credit.type = 'loan'.
+type FormKind = CardKind | 'loan';
+const KINDS: { value: FormKind; label: string }[] = [
+  { value: 'credit', label: 'Tarjeta de crédito' },
+  { value: 'loan', label: 'Crédito o préstamo' },
+  { value: 'debit', label: KIND_LABEL.debit },
+  { value: 'wallet', label: KIND_LABEL.wallet },
+];
+/** Atajos para los créditos más comunes: llenan nombre y entidad. */
+const LOAN_PRESETS = ['Addi', 'Sistecrédito', 'Brilla', 'Solventa', 'Crédito rotativo', 'Adelanto de nómina'];
 const REMIND = [0, 1, 2, 3, 5, 7];
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 interface Draft {
   kind: CardKind;
+  loan: boolean;
   name: string;
   issuer: string;
   last4: string;
@@ -45,10 +57,11 @@ interface Draft {
   remindDays: number;
 }
 
-function draftFrom(card: Card | null | undefined, balance: number): Draft {
+function draftFrom(card: Card | null | undefined, balance: number, loan = false): Draft {
   if (!card) {
     return {
       kind: 'credit',
+      loan,
       name: '',
       issuer: '',
       last4: '',
@@ -68,6 +81,7 @@ function draftFrom(card: Card | null | undefined, balance: number): Draft {
   }
   return {
     kind: card.kind,
+    loan: card.credit?.type === 'loan',
     name: card.name,
     issuer: card.issuer,
     last4: card.last4,
@@ -92,19 +106,19 @@ const parseRate = (s: string) => {
 };
 const pct = (n: number) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 2 })} %`;
 
-export function CardForm({ open, onClose, card, onSaved }: Props) {
+export function CardForm({ open, onClose, card, loan, onSaved }: Props) {
   if (!open) return null;
   // Se monta de nuevo cada vez que abre, así el borrador arranca limpio.
-  return <CardFormBody onClose={onClose} card={card} onSaved={onSaved} />;
+  return <CardFormBody onClose={onClose} card={card} loan={loan} onSaved={onSaved} />;
 }
 
-function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
+function CardFormBody({ onClose, card, loan, onSaved }: Omit<Props, 'open'>) {
   const movements = useStore((s) => s.movements);
   const addCard = useStore((s) => s.addCard);
   const updateCard = useStore((s) => s.updateCard);
   const removeCard = useStore((s) => s.removeCard);
   const toast = useUI((s) => s.toast);
-  const [d, setD] = useState<Draft>(() => draftFrom(card, card ? currentBalance(card, movements) : 0));
+  const [d, setD] = useState<Draft>(() => draftFrom(card, card ? currentBalance(card, movements) : 0, loan));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -121,8 +135,9 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
   };
 
   const isCredit = d.kind === 'credit';
-  const hasDigits = d.kind !== 'cash';
-  const hasFee = d.kind === 'credit' || d.kind === 'debit';
+  const isLoanDraft = isCredit && d.loan;
+  const hasDigits = d.kind !== 'cash' && !isLoanDraft;
+  const hasFee = (d.kind === 'credit' && !isLoanDraft) || d.kind === 'debit';
   const rate = parseRate(d.rate);
   const conv = rate ? convertRate(rate, d.rateKind) : null;
   const available = isCredit && d.limit != null ? d.limit - (d.balance ?? 0) : null;
@@ -144,7 +159,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
     const e: Record<string, string> = {};
     if (!d.name.trim()) e.name = 'Ponle un nombre para reconocerla.';
     if (hasDigits && d.last4 && !/^\d{4}$/.test(d.last4)) e.last4 = 'Deben ser exactamente 4 dígitos.';
-    if (isCredit && !d.limit) e.limit = 'Escribe el cupo total de la tarjeta.';
+    if (isCredit && !isLoanDraft && !d.limit) e.limit = 'Escribe el cupo total de la tarjeta.';
     if (d.rate.trim() && !rate) e.rate = 'Escribe solo el número, por ejemplo 28,5.';
     if (rate && d.rateKind === 'MV' && rate > 10) e.rate = 'Una tasa mensual tan alta no es común. ¿Seguro que es M.V. y no E.A.?';
     if (hasFee && d.fee !== 'none' && !d.feeAmount) e.feeAmount = 'Escribe el valor de la cuota.';
@@ -164,8 +179,23 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
       photo: d.kind === 'cash' ? null : d.photo,
       color: d.color,
       balance: d.balance ?? 0,
-      credit: isCredit ? { limit: d.limit ?? 0, cutDay: d.cutDay, payDay: d.payDay, rate, rateKind: d.rateKind } : null,
-      fee: hasFee && d.fee !== 'none' ? { mode: d.fee, amount: d.feeAmount ?? 0, threshold: d.fee === 'waiver' ? (d.feeThreshold ?? 0) : 0 } : { mode: 'none', amount: 0, threshold: 0 },
+      // Los diferidos se editan aparte: se conservan al editar la tarjeta.
+      credit: isCredit
+        ? {
+            limit: d.limit ?? 0,
+            // Sin corte: el ciclo de un crédito va de un pago al siguiente.
+            cutDay: isLoanDraft ? d.payDay : d.cutDay,
+            payDay: d.payDay,
+            rate,
+            rateKind: d.rateKind,
+            ...(isLoanDraft ? { type: 'loan' as const } : {}),
+            deferred: card?.credit?.deferred,
+          }
+        : null,
+      fee:
+        hasFee && d.fee !== 'none'
+          ? { mode: d.fee, amount: d.feeAmount ?? 0, threshold: d.fee === 'waiver' ? (d.feeThreshold ?? 0) : 0 }
+          : { mode: 'none', amount: 0, threshold: 0 },
       remindDays: isCredit ? d.remindDays : 0,
     };
     if (card) {
@@ -212,103 +242,142 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
         Cancelar
       </Button>
       <Button type="submit" form="card-form" disabled={busy}>
-        {card ? 'Guardar cambios' : 'Agregar tarjeta'}
+        {card ? 'Guardar cambios' : isLoanDraft ? 'Agregar crédito' : 'Agregar tarjeta'}
       </Button>
     </>
   );
 
   return (
-    <ResponsiveSheet open onClose={onClose} title={card ? 'Editar tarjeta' : 'Nueva tarjeta'} footer={footer}>
+    <ResponsiveSheet
+      open
+      onClose={onClose}
+      title={card ? `Editar ${isLoanDraft ? 'crédito' : 'cuenta'}` : isLoanDraft ? 'Nuevo crédito' : 'Nueva cuenta'}
+      footer={footer}
+    >
       <form id="card-form" className="form" onSubmit={submit} noValidate>
         <fieldset className="form__group">
           <legend className="sr-only">Tipo</legend>
           <div className="chips">
-            {KINDS.map((k) => (
-              <Chip key={k} selected={d.kind === k} onClick={() => set('kind', k)}>
-                {KIND_LABEL[k]}
-              </Chip>
-            ))}
+            {KINDS.map((k) => {
+              const on = k.value === 'loan' ? isLoanDraft : d.kind === k.value && !(k.value === 'credit' && d.loan);
+              return (
+                <Chip
+                  key={k.value}
+                  selected={on}
+                  onClick={() => {
+                    set('kind', k.value === 'loan' ? 'credit' : k.value);
+                    set('loan', k.value === 'loan');
+                  }}
+                >
+                  {k.label}
+                </Chip>
+              );
+            })}
           </div>
         </fieldset>
 
-        {/* Vista previa y foto */}
-        <div className="preview">
-          <CardArt card={{ ...d, name: d.name || (d.kind === 'cash' ? 'Efectivo' : 'Mi tarjeta') }} className="preview__art" />
-          {d.kind !== 'cash' && (
-            <div className="preview__actions">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(e) => onPhoto(e.target.files?.[0])}
-              />
-              <input
-                ref={camRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(e) => onPhoto(e.target.files?.[0])}
-              />
-              {busy ? (
-                <Button variant="secondary" size="sm" disabled>
-                  Procesando…
-                </Button>
-              ) : touch ? (
-                <>
-                  <Button variant="secondary" size="sm" onClick={() => camRef.current?.click()}>
-                    <Icon name="camera" size={16} />
-                    Cámara
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
-                    Galería
-                  </Button>
-                </>
-              ) : (
-                <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
-                  <Icon name="camera" size={16} />
-                  {d.photo ? 'Cambiar foto' : 'Subir foto'}
-                </Button>
-              )}
-              {d.photo && (
-                <>
-                  <Button variant="ghost" size="sm" onClick={async () => d.photo && set('photo', await rotate180(d.photo))}>
-                    Girar
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => set('photo', null)}>
-                    Quitar
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
-          {errors.photo && <p className="field__error">{errors.photo}</p>}
-          {!d.photo && (
-            <div className="swatches" role="radiogroup" aria-label="Color de la tarjeta">
-              {SKINS.map((s, i) => (
-                <button
-                  key={s.name}
-                  type="button"
-                  role="radio"
-                  aria-checked={d.color === i}
-                  aria-label={s.name}
-                  title={s.name}
-                  className={`swatch ${d.color === i ? 'is-on' : ''}`}
-                  style={{ background: s.bg }}
-                  onClick={() => set('color', i)}
-                />
+        {isLoanDraft && !card && (
+          <div className="form__group">
+            <p className="field__label">¿Cuál es?</p>
+            <div className="chips">
+              {LOAN_PRESETS.map((n) => (
+                <Chip
+                  key={n}
+                  selected={d.name === n}
+                  onClick={() => {
+                    set('name', n);
+                    if (!n.startsWith('Crédito') && !n.startsWith('Adelanto')) set('issuer', n);
+                  }}
+                >
+                  {n}
+                </Chip>
               ))}
             </div>
-          )}
-          {d.kind !== 'cash' && !d.photo && (
-            <p className="field__hint">Con la foto la verás como en tu billetera. Tapa el número completo y el código de seguridad antes de tomarla.</p>
-          )}
-        </div>
+          </div>
+        )}
+
+        {/* Vista previa y foto (los créditos no tienen tarjeta física) */}
+        {!isLoanDraft && (
+          <div className="preview">
+            <CardArt card={{ ...d, name: d.name || (d.kind === 'cash' ? 'Efectivo' : 'Mi tarjeta') }} className="preview__art" />
+            {d.kind !== 'cash' && (
+              <div className="preview__actions">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(e) => onPhoto(e.target.files?.[0])}
+                />
+                <input
+                  ref={camRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(e) => onPhoto(e.target.files?.[0])}
+                />
+                {busy ? (
+                  <Button variant="secondary" size="sm" disabled>
+                    Procesando…
+                  </Button>
+                ) : touch ? (
+                  <>
+                    <Button variant="secondary" size="sm" onClick={() => camRef.current?.click()}>
+                      <Icon name="camera" size={16} />
+                      Cámara
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
+                      Galería
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
+                    <Icon name="camera" size={16} />
+                    {d.photo ? 'Cambiar foto' : 'Subir foto'}
+                  </Button>
+                )}
+                {d.photo && (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={async () => d.photo && set('photo', await rotate180(d.photo))}>
+                      Girar
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => set('photo', null)}>
+                      Quitar
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+            {errors.photo && <p className="field__error">{errors.photo}</p>}
+            {!d.photo && (
+              <div className="swatches" role="radiogroup" aria-label="Color de la tarjeta">
+                {SKINS.map((s, i) => (
+                  <button
+                    key={s.name}
+                    type="button"
+                    role="radio"
+                    aria-checked={d.color === i}
+                    aria-label={s.name}
+                    title={s.name}
+                    className={`swatch ${d.color === i ? 'is-on' : ''}`}
+                    style={{ background: s.bg }}
+                    onClick={() => set('color', i)}
+                  />
+                ))}
+              </div>
+            )}
+            {d.kind !== 'cash' && !d.photo && (
+              <p className="field__hint">
+                Con la foto la verás como en tu billetera. Tapa el número completo y el código de seguridad antes de tomarla.
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="form__row">
           <Field label="Nombre" error={errors.name} className="grow">
@@ -316,7 +385,17 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
               <input
                 id={id}
                 className="input"
-                placeholder={isCredit ? 'Visa Platinum' : d.kind === 'wallet' ? 'Nequi' : d.kind === 'cash' ? 'Billetera' : 'Cuenta de ahorros'}
+                placeholder={
+                  isLoanDraft
+                    ? 'Addi'
+                    : isCredit
+                      ? 'Visa Platinum'
+                      : d.kind === 'wallet'
+                        ? 'Nequi'
+                        : d.kind === 'cash'
+                          ? 'Billetera'
+                          : 'Cuenta de ahorros'
+                }
                 value={d.name}
                 onChange={(e) => set('name', e.target.value)}
               />
@@ -328,7 +407,7 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
                 <input
                   id={id}
                   className="input"
-                  placeholder={d.kind === 'wallet' ? 'Bancolombia' : 'Banco'}
+                  placeholder={isLoanDraft ? 'Addi, Brilla, tu banco…' : d.kind === 'wallet' ? 'Bancolombia' : 'Banco'}
                   value={d.issuer}
                   onChange={(e) => set('issuer', e.target.value)}
                 />
@@ -355,32 +434,34 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
         {isCredit ? (
           <>
             <div className="form__row">
-              <Field label="Cupo total" error={errors.limit} className="grow">
+              <Field label={isLoanDraft ? 'Cupo aprobado (opcional)' : 'Cupo total'} error={errors.limit} className="grow">
                 {(id) => <MoneyInput id={id} value={d.limit} onChange={(v) => set('limit', v)} />}
               </Field>
               <Field label="Deuda actual" className="grow" hint={balanceHint}>
                 {(id) => <MoneyInput id={id} value={d.balance} onChange={(v) => set('balance', v)} />}
               </Field>
             </div>
-            {available !== null && (
+            {available !== null && !(isLoanDraft && !d.limit) && (
               <p className={`calc ${available < 0 ? 'calc--danger' : ''}`}>
                 Disponible: <b className="tnum">{cop(available)}</b>
               </p>
             )}
 
             <div className="form__row">
-              <Field label="Día de corte" className="grow">
-                {(id) => (
-                  <select id={id} className="input" value={d.cutDay} onChange={(e) => set('cutDay', Number(e.target.value))}>
-                    {DAYS.map((n) => (
-                      <option key={n} value={n}>
-                        {n} de cada mes
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              <Field label="Día límite de pago" className="grow">
+              {!isLoanDraft && (
+                <Field label="Día de corte" className="grow">
+                  {(id) => (
+                    <select id={id} className="input" value={d.cutDay} onChange={(e) => set('cutDay', Number(e.target.value))}>
+                      {DAYS.map((n) => (
+                        <option key={n} value={n}>
+                          {n} de cada mes
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+              )}
+              <Field label={isLoanDraft ? 'Día de pago de la cuota' : 'Día límite de pago'} className="grow">
                 {(id) => (
                   <select id={id} className="input" value={d.payDay} onChange={(e) => set('payDay', Number(e.target.value))}>
                     {DAYS.map((n) => (
@@ -396,7 +477,13 @@ function CardFormBody({ onClose, card, onSaved }: Omit<Props, 'open'>) {
             <Field
               label="Tasa de interés"
               error={errors.rate}
-              hint={conv ? (d.rateKind === 'EA' ? `Equivale a ${pct(conv.mv)} mes vencido` : `Equivale a ${pct(conv.ea)} efectiva anual`) : 'Escríbela como aparece en tu extracto: E.A. o M.V.'}
+              hint={
+                conv
+                  ? d.rateKind === 'EA'
+                    ? `Equivale a ${pct(conv.mv)} mes vencido`
+                    : `Equivale a ${pct(conv.ea)} efectiva anual`
+                  : 'Escríbela como aparece en tu extracto: E.A. o M.V.'
+              }
             >
               {(id) => (
                 <div className="rate">

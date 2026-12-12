@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import type { Card } from '../../data/types';
+import type { Card, Movement } from '../../data/types';
 import { Icon, type IconName } from '../../components/Icon';
 import { Amount, Section } from '../../components/Page';
 import { shortDate, toISO, today } from '../../lib/dates';
-import { currentBalance, monthSummary, shiftMonth, sortMovements, upcomingDues, utilTone, type PaymentDue } from '../../lib/finance';
+import { currentBalance, isLoan, minimumPayment, monthSummary, shiftMonth, sortMovements, upcomingDues, utilTone, type PaymentDue } from '../../lib/finance';
+import { Tag } from '../../components/ui';
 import { sortedCards, useStore } from '../../store/useStore';
 import { href } from '../../app/router';
 import { useUI } from '../../app/ui';
@@ -22,17 +23,20 @@ export function HomePage() {
     let cash = 0;
     let debt = 0;
     let limit = 0;
+    let loanDebt = 0;
     for (const c of cards) {
       const b = currentBalance(c, movements);
-      if (c.kind === 'credit') {
+      if (isLoan(c)) loanDebt += b;
+      else if (c.kind === 'credit') {
         debt += b;
         limit += c.credit?.limit ?? 0;
       } else if (c.kind === 'cash') cash += b;
       else money += b;
     }
-    const credit = cards.filter((c) => c.kind === 'credit').length;
+    const credit = cards.filter((c) => c.kind === 'credit' && !isLoan(c)).length;
+    const loans = cards.filter(isLoan).length;
     const accounts = cards.filter((c) => c.kind === 'debit' || c.kind === 'wallet').length;
-    return { money, cash, debt, limit, available: limit - debt, used: limit > 0 ? (debt / limit) * 100 : 0, credit, accounts };
+    return { money, cash, debt, limit, available: limit - debt, used: limit > 0 ? (debt / limit) * 100 : 0, credit, accounts, loans, loanDebt };
   }, [cards, movements]);
 
   const dues = useMemo(() => upcomingDues(cards, movements), [cards, movements]);
@@ -84,6 +88,7 @@ export function HomePage() {
               used={totals.used}
             />
           )}
+          {totals.loans > 0 && <Stat label="Deuda en créditos" value={totals.loanDebt} />}
         </div>
       </section>
 
@@ -112,7 +117,7 @@ export function HomePage() {
             >
               <ul className="dues">
                 {dues.map((d) => (
-                  <DueRow key={d.cardId} due={d} card={cards.find((c) => c.id === d.cardId)!} />
+                  <DueRow key={d.cardId} due={d} card={cards.find((c) => c.id === d.cardId)!} movements={movements} />
                 ))}
               </ul>
             </Section>
@@ -251,8 +256,21 @@ function Compare({ now, prev }: { now: number; prev: number }) {
   );
 }
 
-function DueRow({ due, card }: { due: PaymentDue; card: Card }) {
-  const amount = due.status === 'open' ? null : due.remaining > 0 ? due.remaining : null;
+function DueRow({ due, card, movements }: { due: PaymentDue; card: Card; movements: Movement[] }) {
+  // Con diferidos, lo que hay que pagar cada mes es el mínimo; el total queda como dato.
+  const min = minimumPayment(card, movements, due);
+  const minCovered = !!min && min.amount > 0 && min.remaining === 0 && due.remaining > 0;
+  const amount = min
+    ? due.status === 'open'
+      ? min.amount
+      : min.remaining > 0
+        ? min.remaining
+        : null
+    : due.status === 'open'
+      ? null
+      : due.remaining > 0
+        ? due.remaining
+        : null;
   return (
     <li>
       <a className="due" href={href({ name: 'cards', id: card.id })}>
@@ -263,12 +281,22 @@ function DueRow({ due, card }: { due: PaymentDue; card: Card }) {
         <span className="due__text">
           <span className="due__name">{card.name}</span>
           <span className="due__sub">
-            {due.status === 'open' ? 'El extracto aún no sale' : 'Pago del extracto'}
+            {min ? (
+              <>
+                {isLoan(card) ? 'Cuota del mes' : due.status === 'open' ? 'Mínimo (va en)' : 'Pago mínimo'} · {isLoan(card) ? 'debes' : 'total'} <Amount value={isLoan(card) ? currentBalance(card, movements) : due.status === 'open' ? due.statement : due.remaining} />
+              </>
+            ) : isLoan(card) ? (
+              'Pago del crédito'
+            ) : due.status === 'open' ? (
+              'El extracto aún no sale'
+            ) : (
+              'Pago del extracto'
+            )}
           </span>
         </span>
         <span className="due__end">
           {amount !== null && <Amount value={amount} className="due__amount" />}
-          <DueTag due={due} />
+          {minCovered ? <Tag tone="ok">{isLoan(card) ? 'Cuota pagada' : 'Mínimo pagado'}</Tag> : <DueTag due={due} />}
         </span>
       </a>
     </li>
@@ -276,7 +304,7 @@ function DueRow({ due, card }: { due: PaymentDue; card: Card }) {
 }
 
 function MiniCard({ card, balance, due }: { card: Card; balance: number; due?: PaymentDue }) {
-  const credit = card.kind === 'credit' && card.credit;
+  const credit = card.kind === 'credit' && card.credit && !isLoan(card);
   const available = credit ? card.credit!.limit - balance : balance;
   const used = credit && card.credit!.limit > 0 ? Math.min(100, Math.max(0, (balance / card.credit!.limit) * 100)) : 0;
   return (
@@ -291,6 +319,8 @@ function MiniCard({ card, balance, due }: { card: Card; balance: number; due?: P
                 <span className="tnum">{Math.round(used)} % usado</span>
                 {due && ` · paga el ${shortDate(due.pay)}`}
               </>
+            ) : isLoan(card) ? (
+              <>Crédito{due && ` · paga el ${shortDate(due.pay)}`}</>
             ) : card.kind === 'cash' ? (
               'Efectivo'
             ) : (
@@ -299,8 +329,8 @@ function MiniCard({ card, balance, due }: { card: Card; balance: number; due?: P
           </span>
         </span>
         <span className="mini__end">
-          <Amount value={available} className={`mini__value ${available < 0 ? 'neg' : ''}`} />
-          <span className="mini__label">{credit ? 'disponible' : ''}</span>
+          <Amount value={available} className={`mini__value ${available < 0 && !isLoan(card) ? 'neg' : ''}`} />
+          <span className="mini__label">{credit ? 'disponible' : isLoan(card) ? 'debes' : ''}</span>
         </span>
       </a>
     </li>

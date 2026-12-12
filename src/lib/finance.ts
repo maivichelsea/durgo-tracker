@@ -1,4 +1,4 @@
-import type { Card, Movement, MovementKind, RateKind } from '../data/types';
+import type { Card, Deferred, Movement, MovementKind, RateKind } from '../data/types';
 import { addDays, dayOfMonth, daysBetween, fromISO, nextOnDay, prevOnDay, toISO } from './dates';
 
 /**
@@ -147,7 +147,16 @@ export function paymentDue(card: Card, movements: Movement[], pay: Date, now = n
     return { cardId: card.id, cut, pay, statement, paid: 0, remaining: statement, status: 'open', estimated, daysToPay };
   }
 
-  const statement = Math.max(0, balanceAt(card, movements, cutIso));
+  let statement = Math.max(0, balanceAt(card, movements, cutIso));
+  // Crédito con cuotas: lo que toca pagar en esta fecha son sus cuotas del mes, no toda la deuda.
+  if (c.type === 'loan') {
+    const plans = livePlans(c.deferred, movements);
+    if (plans.length) {
+      const month = monthOf(pay);
+      const sum = plans.reduce((t, d) => t + (deferredInstallmentAt(d, month) !== null ? d.installment : 0), 0);
+      statement = Math.min(sum, Math.max(0, currentBalance(card, movements) + paid));
+    }
+  }
   if (estimated && daysToPay < 0) {
     return { cardId: card.id, cut, pay, statement, paid, remaining: 0, status: 'unknown', estimated, daysToPay };
   }
@@ -343,4 +352,132 @@ export function isInflow(card: Pick<Card, 'kind'>, m: Pick<Movement, 'kind' | 'a
 export function utilTone(used: number): 'ok' | 'warn' | 'danger' {
   const pct = Math.round(used);
   return pct <= 30 ? 'ok' : pct <= 55 ? 'warn' : 'danger';
+}
+
+// ───────────── Diferidos y pago mínimo ─────────────
+
+/** Crédito o préstamo sin tarjeta (Addi, Sistecrédito, Brilla…). Comparte la lógica de deuda de las tarjetas de crédito. */
+export const isLoan = (c: Pick<Card, 'kind' | 'credit'>) => c.kind === 'credit' && c.credit?.type === 'loan';
+
+/** Mes (YYYY-MM) de una fecha. */
+export const monthOf = (d: Date) => toISO(d).slice(0, 7);
+const monthsDiff = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + (Number(b.slice(5, 7)) - Number(a.slice(5, 7)));
+
+/** Número de la cuota (1…total) que se cobra en el pago del mes `month`, o null si ese mes no se cobra. */
+export function deferredInstallmentAt(d: Deferred, month: string): number | null {
+  const after = monthsDiff(month, d.lastMonth); // cuotas que quedan después de esta
+  if (after < 0 || after >= d.total) return null;
+  return d.total - after;
+}
+
+/** Cuotas que faltan por pagar contando la del mes `month` (0 si ya terminó). */
+export function deferredLeft(d: Deferred, month: string): number {
+  return Math.min(d.total, Math.max(0, monthsDiff(month, d.lastMonth) + 1));
+}
+
+/** Mes de la última cuota si faltan `left` cuotas contando la del pago de `nextPay`. */
+export function deferredLastMonth(nextPay: Date, left: number): string {
+  return monthOf(new Date(nextPay.getFullYear(), nextPay.getMonth() + Math.max(1, left) - 1, 1));
+}
+
+export interface MinimumPayment {
+  /** Pago mínimo estimado. */
+  amount: number;
+  /** Suma de las cuotas de los diferidos de ese mes. */
+  deferred: number;
+  /** Compras netas del ciclo (a una cuota). */
+  purchases: number;
+  /** Cuota de manejo del ciclo. */
+  fee: number;
+  /** Lo que falta para cubrir el mínimo. */
+  remaining: number;
+  /** Diferidos que se cobran ese mes. */
+  items: { deferred: Deferred; number: number }[];
+}
+
+/**
+ * Pago mínimo del extracto `due`: cuotas de los diferidos de ese mes + compras del ciclo + cuota de manejo.
+ * Solo se calcula si la tarjeta tiene diferidos que se cobran ese mes (sin ellos, el mínimo es casi todo el extracto).
+ * Es una estimación: el banco puede sumar intereses de compras a cuotas que Durgo no conoce.
+ */
+export function minimumPayment(card: Card, movements: Movement[], due: PaymentDue): MinimumPayment | null {
+  const c = card.credit;
+  if (!c?.deferred?.length) return null;
+  const month = monthOf(due.pay);
+  // Planes de compras que ya no existen (se borró la compra) no cuentan.
+  const alive = livePlans(c.deferred, movements);
+  const planned = new Set(alive.flatMap((d) => (d.movementId ? [d.movementId] : [])));
+  const items = alive.flatMap((d) => {
+    const number = deferredInstallmentAt(d, month);
+    return number === null ? [] : [{ deferred: d, number }];
+  });
+  if (!items.length) return null;
+  const deferred = items.reduce((s, i) => s + i.deferred.installment, 0);
+
+  // Ciclo del extracto: del día siguiente al corte anterior hasta el corte.
+  const a = toISO(addDays(prevOnDay(c.cutDay, due.cut), 1));
+  const b = toISO(due.cut);
+  let purchases = 0;
+  let feeRecorded = 0;
+  // En los créditos cada compra o desembolso se paga en su plan de cuotas: las compras del ciclo no suman aparte.
+  const loan = c.type === 'loan';
+  for (const m of movements) {
+    if (m.cardId !== card.id || m.date < a || m.date > b) continue;
+    if (loan && m.category !== 'fees') continue;
+    // Compra a cuotas: entra al mínimo por su cuota, no por el valor completo.
+    if (planned.has(m.id)) continue;
+    if (m.kind === 'expense') {
+      if (m.category === 'fees') feeRecorded += m.amount;
+      else purchases += m.amount;
+    } else if (m.kind === 'refund') purchases -= m.amount;
+  }
+  purchases = Math.max(0, purchases);
+  // Si la cuota de manejo ya está registrada como movimiento, se usa esa; si no, la configurada en la tarjeta.
+  const { fee: cfg } = card;
+  const configured = cfg.mode === 'fixed' || (cfg.mode === 'waiver' && purchases < cfg.threshold) ? cfg.amount : 0;
+  const fee = feeRecorded || configured;
+
+  const total = deferred + purchases + fee;
+  // Nunca más que la deuda al corte (más la cuota de manejo si aún no está registrada).
+  const cap = due.statement + (feeRecorded ? 0 : configured);
+  const amount = Math.max(0, Math.min(total, cap));
+  return { amount, deferred, purchases, fee, remaining: Math.max(0, amount - due.paid), items };
+}
+
+/** Diferidos vigentes: sin los planes cuya compra se borró (si se deshace el borrado, el plan vuelve solo). */
+export function livePlans(list: Deferred[] | undefined, movements: Pick<Movement, 'id'>[]): Deferred[] {
+  if (!list?.length) return [];
+  if (!list.some((d) => d.movementId)) return list;
+  const ids = new Set(movements.map((m) => m.id));
+  return list.filter((d) => !d.movementId || ids.has(d.movementId));
+}
+
+/**
+ * Pago en que se cobra la primera cuota de una compra hecha el día `date`:
+ * el del extracto que la incluye (corte siguiente → pago siguiente). En créditos sin corte, el siguiente pago después de la compra.
+ */
+export function firstInstallmentPay(card: Pick<Card, 'credit'>, date: string): Date {
+  const c = card.credit!;
+  // Crédito sin corte: la primera cuota va en el siguiente pago después de la compra.
+  if (c.type === 'loan') return nextOnDay(c.payDay, addDays(fromISO(date), 1));
+  const cut = nextOnDay(c.cutDay, fromISO(date));
+  return nextOnDay(c.payDay, addDays(cut, 1));
+}
+
+/** Plan de cuotas para una compra: la cuota es el valor dividido en partes iguales (sin intereses; se puede ajustar). */
+export function purchasePlan(
+  card: Pick<Card, 'credit'>,
+  m: Pick<Movement, 'id' | 'amount' | 'date' | 'description'>,
+  count: number,
+  id: string,
+): Deferred {
+  return {
+    id,
+    label: m.description.trim() || 'Compra a cuotas',
+    installment: Math.round(Math.abs(m.amount) / count),
+    total: count,
+    lastMonth: deferredLastMonth(firstInstallmentPay(card, m.date), count),
+    movementId: m.id,
+    price: Math.abs(m.amount),
+  };
 }

@@ -4,15 +4,27 @@ import { Button, IconButton, Segmented, Tag } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState } from '../../components/Page';
 import { inDays, shortDate } from '../../lib/dates';
-import { convertRate, creditCycle, currentBalance, feeStatus, isInflow, sortMovements, upcomingDues, utilTone } from '../../lib/finance';
+import {
+  convertRate,
+  creditCycle,
+  currentBalance,
+  feeStatus,
+  isInflow,
+  isLoan,
+  minimumPayment,
+  sortMovements,
+  upcomingDues,
+  utilTone,
+} from '../../lib/finance';
 import { downloadCalendar } from '../../lib/ics';
 import { cop } from '../../lib/money';
 import { useStore } from '../../store/useStore';
 import { href } from '../../app/router';
 import { useUI } from '../../app/ui';
 import { MovementList } from '../movements/MovementList';
-import { KIND_LABEL } from './meta';
+import { kindLabel } from './meta';
 import { DueTag } from './DueTag';
+import { DeferredSection, MinimumLine } from './DeferredSection';
 
 interface Props {
   card: Card;
@@ -59,7 +71,7 @@ export function CardDetail({ card, onBack }: Props) {
         <div className="detail__title">
           <h2 id="detail-title">{card.name}</h2>
           <p className="muted">
-            {[card.issuer, KIND_LABEL[card.kind], card.kind !== 'cash' && card.last4 ? `•••• ${card.last4}` : ''].filter(Boolean).join(' · ')}
+            {[card.issuer, kindLabel(card), card.kind !== 'cash' && card.last4 ? `•••• ${card.last4}` : ''].filter(Boolean).join(' · ')}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={() => openCard(card)}>
@@ -73,7 +85,7 @@ export function CardDetail({ card, onBack }: Props) {
       <div className="quick quick--2">
         <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'expense' })}>
           <Icon name="arrowUpRight" size={16} />
-          Gasto
+          {isLoan(card) ? 'Compra' : 'Gasto'}
         </Button>
         {isCredit ? (
           // Pagar la tarjeta = transferencia desde una cuenta hacia ella.
@@ -95,6 +107,8 @@ export function CardDetail({ card, onBack }: Props) {
       </button>
 
       <FeeRow card={card} movements={all} />
+
+      {isCredit && <DeferredSection card={card} />}
 
       {/* Movimientos */}
       <div className="moves">
@@ -133,7 +147,9 @@ export function CardDetail({ card, onBack }: Props) {
         {mine.length === 0 ? (
           <EmptyState icon={<Icon name="receipt" size={28} strokeWidth={1.5} />} title="Aún no hay movimientos">
             {card.kind === 'credit'
-              ? 'Registra tus compras y pagos para seguir la deuda y la cuota de manejo.'
+              ? isLoan(card)
+                ? 'Registra tus compras y abonos para seguir la deuda y las cuotas.'
+                : 'Registra tus compras y pagos para seguir la deuda y la cuota de manejo.'
               : 'Registra tus gastos e ingresos para seguir el saldo.'}
           </EmptyState>
         ) : shown.length === 0 ? (
@@ -148,39 +164,82 @@ export function CardDetail({ card, onBack }: Props) {
 
 function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: number; movements: Movement[]; cards: Card[] }) {
   const c = card.credit!;
-  const due = upcomingDues(cards.filter((x) => x.id === card.id), movements)[0];
+  const due = upcomingDues(
+    cards.filter((x) => x.id === card.id),
+    movements,
+  )[0];
   const available = c.limit - debt;
   const used = c.limit > 0 ? Math.min(100, Math.max(0, (debt / c.limit) * 100)) : 0;
   const cycle = creditCycle(c.cutDay, c.payDay);
   const rate = c.rate ? convertRate(c.rate, c.rateKind) : null;
   const tone = utilTone(used);
+  const min = due ? minimumPayment(card, movements, due) : null;
+  const loan = isLoan(card);
 
   return (
     <>
-      <div className="balance">
-        <p className="balance__label">Disponible</p>
-        <p className={`balance__amount ${available < 0 ? 'neg' : ''}`}>
-          <Amount value={available} />
-        </p>
-        <div className={`meter meter--${tone}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-label="Cupo usado">
-          <i style={{ width: `${used}%` }} />
+      {loan ? (
+        <div className="balance">
+          <p className="balance__label">Debes</p>
+          <p className="balance__amount">
+            <Amount value={debt} />
+          </p>
+          {c.limit > 0 && (
+            <>
+              <div
+                className={`meter meter--${tone}`}
+                role="meter"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(used)}
+                aria-label="Cupo usado"
+              >
+                <i style={{ width: `${used}%` }} />
+              </div>
+              <div className="balance__legend tnum">
+                <span>
+                  Disponible <b className="amt">{cop(available)}</b>
+                </span>
+                <span>
+                  Cupo <b className="amt">{cop(c.limit)}</b>
+                </span>
+              </div>
+            </>
+          )}
         </div>
-        <div className="balance__legend tnum">
-          <span>
-            Usado <b className="amt">{cop(debt)}</b> · {Math.round(used)} %
-          </span>
-          <span>
-            Cupo total <b className="amt">{cop(c.limit)}</b>
-          </span>
+      ) : (
+        <div className="balance">
+          <p className="balance__label">Disponible</p>
+          <p className={`balance__amount ${available < 0 ? 'neg' : ''}`}>
+            <Amount value={available} />
+          </p>
+          <div
+            className={`meter meter--${tone}`}
+            role="meter"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(used)}
+            aria-label="Cupo usado"
+          >
+            <i style={{ width: `${used}%` }} />
+          </div>
+          <div className="balance__legend tnum">
+            <span>
+              Usado <b className="amt">{cop(debt)}</b> · {Math.round(used)} %
+            </span>
+            <span>
+              Cupo total <b className="amt">{cop(c.limit)}</b>
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="facts">
         <div className="fact">
           <span className="fact__icon">
             <Icon name="calendar" size={16} />
           </span>
-          <span className="fact__label">Pago límite</span>
+          <span className="fact__label">{loan ? 'Pago de la cuota' : 'Pago límite'}</span>
           <span className="fact__value">{shortDate(due?.pay ?? cycle.pay)}</span>
           <span className="fact__sub">{due ? <DueTag due={due} /> : inDays(cycle.daysToPay)}</span>
         </div>
@@ -203,11 +262,16 @@ function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: num
         </div>
       </div>
 
-      {due && <DueLine due={due} />}
+      {due && !loan && <DueLine due={due} />}
+      {min && <MinimumLine min={min} open={due!.status === 'open'} loan={loan} />}
 
       <div className="remind">
         <Icon name="bell" size={16} />
-        <span>{card.remindDays > 0 ? `Te recordamos el pago ${card.remindDays === 1 ? '1 día' : `${card.remindDays} días`} antes.` : 'Sin recordatorio de pago.'}</span>
+        <span>
+          {card.remindDays > 0
+            ? `Te recordamos el pago ${card.remindDays === 1 ? '1 día' : `${card.remindDays} días`} antes.`
+            : 'Sin recordatorio de pago.'}
+        </span>
         <button type="button" className="link-btn" onClick={() => downloadCalendar(card)}>
           Añadir al calendario
         </button>

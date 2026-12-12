@@ -1,5 +1,5 @@
 import type { IconName } from '../../components/Icon';
-import type { CardKind } from '../../data/types';
+import type { Card, CardKind } from '../../data/types';
 
 export const KIND_LABEL: Record<CardKind, string> = {
   credit: 'Crédito',
@@ -7,6 +7,12 @@ export const KIND_LABEL: Record<CardKind, string> = {
   wallet: 'Billetera digital',
   cash: 'Efectivo',
 };
+
+/** Tipo para mostrar junto al nombre: distingue la tarjeta de crédito del crédito sin tarjeta. */
+export function kindLabel(card: Pick<Card, 'kind' | 'credit'>): string {
+  if (card.kind !== 'credit') return KIND_LABEL[card.kind];
+  return card.credit?.type === 'loan' ? 'Crédito' : 'Tarjeta de crédito';
+}
 
 export const KIND_ICON: Record<CardKind, IconName> = {
   credit: 'card',

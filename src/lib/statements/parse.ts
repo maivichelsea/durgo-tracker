@@ -15,6 +15,8 @@ export interface StatementRow {
   direction: 'out' | 'in';
   /** Renglón original, para revisar. */
   raw: string;
+  /** Compra a cuotas ("3/12" en el extracto): cuota actual y total. */
+  installments?: { current: number; total: number };
 }
 
 const MONTHS: Record<string, number> = {
@@ -153,6 +155,12 @@ export function parseStatement(lines: string[], opts: { credit: boolean; now?: D
     const nd = norm(description);
     if (!description || description.length < 2 || SKIP.test(nd)) return;
 
+    // Cuotas "n/M" (p. ej. 3/12) en el renglón: la compra se paga en M cuotas.
+    const q = rest.match(/(?:^|\s)(\d{1,2})\s?\/\s?(\d{1,2})(?=\s|$)/);
+    const current = q ? Number(q[1]) : 0;
+    const total = q ? Number(q[2]) : 0;
+    const installments = total > 1 && total <= 72 && current >= 1 && current <= total ? { current, total } : undefined;
+
     const inflow = opts.credit ? hit.negative || INFLOW.test(nd) : !hit.negative && INFLOW.test(nd);
     rows.push({
       index,
@@ -161,6 +169,7 @@ export function parseStatement(lines: string[], opts: { credit: boolean; now?: D
       amount: hit.value,
       direction: inflow ? 'in' : 'out',
       raw: line,
+      ...(opts.credit && !inflow && installments ? { installments } : {}),
     });
   });
   return rows;

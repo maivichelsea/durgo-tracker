@@ -20,6 +20,33 @@ export interface CreditInfo {
   /** Tasa de interés en porcentaje (p. ej. 28.5). null = sin dato. */
   rate: number | null;
   rateKind: RateKind;
+  /**
+   * card: tarjeta de crédito (por defecto, también en las tarjetas anteriores).
+   * loan: crédito o préstamo sin tarjeta (Addi, Sistecrédito, Brilla, Solventa, rotativos, adelantos de nómina).
+   *   No tiene corte: el ciclo va de un pago al siguiente (cutDay = payDay) y se paga por cuotas (`deferred`).
+   */
+  type?: 'card' | 'loan';
+  /** Diferidos y rediferidos que se cobran en cuotas fijas. Ausente en tarjetas anteriores = ninguno. */
+  deferred?: Deferred[];
+}
+
+/**
+ * Deuda diferida a cuotas (un rediferido, una compra grande a 24 meses…).
+ * Su saldo ya está dentro de la deuda de la tarjeta: aquí solo se lleva la cuota de cada mes.
+ */
+export interface Deferred {
+  id: string;
+  label: string;
+  /** Cuota mensual que cobra el banco (capital + intereses), tal como sale en el extracto. */
+  installment: number;
+  /** Número de cuotas del plan. */
+  total: number;
+  /** Mes (YYYY-MM) del pago en que se cobra la última cuota. */
+  lastMonth: string;
+  /** Compra a cuotas registrada en Durgo: el movimiento de la compra (no suma entera al pago mínimo). */
+  movementId?: string;
+  /** Valor de esa compra cuando se armó el plan. */
+  price?: number;
 }
 
 export interface Card {

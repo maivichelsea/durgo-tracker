@@ -4,6 +4,8 @@ import { Icon } from '../../components/Icon';
 import { PageHead } from '../../components/Page';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { realCards, useStore } from '../../store/useStore';
+import { isLoan } from '../../lib/finance';
+import { LoansSection } from './LoansSection';
 import { go } from '../../app/router';
 import { useUI } from '../../app/ui';
 import { CardArt } from './CardArt';
@@ -18,7 +20,10 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
   const rawCards = useStore((s) => s.cards);
   const movements = useStore((s) => s.movements);
   const openCard = useUI((s) => s.openCard);
-  const cards = useMemo(() => realCards(rawCards), [rawCards]);
+  const all = useMemo(() => realCards(rawCards), [rawCards]);
+  // Las tarjetas y cuentas van en la pila; los créditos sin tarjeta, en su propia sección.
+  const cards = useMemo(() => all.filter((c) => !isLoan(c)), [all]);
+  const loans = useMemo(() => all.filter(isLoan), [all]);
   // Lista y detalle lado a lado solo si caben bien junto a la barra lateral.
   const wide = useMediaQuery('(min-width: 1180px)');
   const [view, setViewState] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'stack'));
@@ -28,7 +33,8 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
   };
 
   // Si la tarjeta abierta ya no existe (se borró), se vuelve a la lista.
-  const selected = cards.find((c) => c.id === selectedId) ?? null;
+  const selected = all.find((c) => c.id === selectedId) ?? null;
+  const selectedLoan = !!selected && isLoan(selected);
   const select = (id: string | null) => {
     go(id ? { name: 'cards', id } : { name: 'cards' });
     if (!wide) window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -37,7 +43,7 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
   const head = (
     <PageHead
       title="Cuentas"
-      subtitle={`${cards.length} ${cards.length === 1 ? 'cuenta' : 'cuentas'}: tarjetas, cuentas de banco y billeteras`}
+      subtitle={`${all.length} ${all.length === 1 ? 'cuenta' : 'cuentas'}: tarjetas, cuentas de banco, billeteras y créditos`}
       actions={
         <>
           <Segmented
@@ -63,12 +69,16 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
     view === 'stack' ? (
       <>
         <div className="stack-wrap">
-          <CardStack cards={cards} selectedId={selected?.id ?? null} onSelect={select} />
+          <CardStack cards={cards} selectedId={selectedLoan ? null : (selected?.id ?? null)} onSelect={select} />
         </div>
         {!selected && <p className="stack-hint muted">Toca una cuenta para ver su detalle y movimientos.</p>}
+        <LoansSection loans={loans} movements={movements} selectedId={selected?.id ?? null} onSelect={select} />
       </>
     ) : (
-      <CardList cards={cards} movements={movements} selectedId={selected?.id ?? null} onSelect={select} />
+      <>
+        <CardList cards={cards} movements={movements} selectedId={selected?.id ?? null} onSelect={select} />
+        <LoansSection loans={loans} movements={movements} selectedId={selected?.id ?? null} onSelect={select} />
+      </>
     );
 
   // Teléfono: con una tarjeta abierta, la sección muestra solo esa tarjeta.
@@ -77,7 +87,7 @@ export function CardsPage({ selectedId }: { selectedId?: string }) {
       <div className="page page--narrow">
         {selected ? (
           <>
-            {view === 'stack' ? (
+            {selectedLoan ? null : view === 'stack' ? (
               <div className="stack-wrap">
                 <CardStack cards={cards} selectedId={selected.id} onSelect={select} />
               </div>

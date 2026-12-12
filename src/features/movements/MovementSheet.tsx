@@ -4,8 +4,8 @@ import { Button } from '../../components/ui';
 import { Field, MoneyInput } from '../../components/fields';
 import { Icon } from '../../components/Icon';
 import { ResponsiveSheet } from '../../components/Sheet';
-import { addDays, toISO, today } from '../../lib/dates';
-import { currentBalance, kindLabel, movementDelta, typeLabel } from '../../lib/finance';
+import { addDays, shortDate, toISO, today } from '../../lib/dates';
+import { currentBalance, firstInstallmentPay, isLoan, kindLabel, movementDelta, typeLabel } from '../../lib/finance';
 import { cop } from '../../lib/money';
 import { cashDraft, CASH_DRAFT_ID, sortedCards, uid, useStore, type MovementInput } from '../../store/useStore';
 import { lastCard, rememberCard, useUI, type MovementSheetState } from '../../app/ui';
@@ -20,6 +20,9 @@ const MAX = 10_000_000_000;
 type UIType = 'expense' | 'in' | 'transfer' | 'legacy';
 
 /** Hoja global para registrar o editar un movimiento. */
+/** Cuotas que ofrecen los bancos y los créditos de consumo. */
+const INSTALLMENTS = [1, 2, 3, 4, 5, 6, 9, 10, 12, 18, 24, 36, 48];
+
 export function MovementSheet() {
   const state = useUI((s) => s.movementSheet);
   const close = useUI((s) => s.closeMovement);
@@ -82,6 +85,9 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const [adjustUp] = useState(editing ? editing.amount >= 0 : true);
   const [description, setDescription] = useState((isTransferEdit ? outLeg!.description : editing?.description) ?? '');
   const [date, setDate] = useState(editing?.date ?? today());
+  // Cuotas de una compra con tarjeta o crédito (el plan vive en la tarjeta: ver setInstallments).
+  const prevInstallments = editing ? (rawCards.flatMap((c) => c.credit?.deferred ?? []).find((d) => d.movementId === editing.id)?.total ?? 1) : 1;
+  const [installments, setInstallments] = useState(prevInstallments);
   const [category, setCategory] = useState<string | null>(isTransferEdit ? null : (editing?.category ?? null));
   // Si la persona ya eligió categoría, no se cambia sola al escribir la descripción.
   const [categoryTouched, setCategoryTouched] = useState(!!editing?.category);
@@ -92,6 +98,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
 
   const card = cards.find((c) => c.id === cardId) ?? null;
   const pickedCard = card;
+  const withInstallments = type === 'expense' && card?.kind === 'credit' && !!card.credit;
   const cash = cards.find((c) => c.kind === 'cash' && c.id !== cardId) ?? null;
   const to = atm ? cash : (cards.find((c) => c.id === toId && c.id !== cardId) ?? null);
 
@@ -141,10 +148,10 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     if (!card || !amount) return null;
     const bal = balanceOf(card);
     const out = amount + (type === 'transfer' && atm ? (fee ?? 0) : 0);
-    if (card.kind === 'credit' && card.credit) {
+    if (card.kind === 'credit' && card.credit && card.credit.limit > 0) {
       const available = card.credit.limit - bal;
       if ((type === 'expense' || type === 'transfer') && out > available) return `Supera tu cupo disponible (${cop(Math.max(0, available))}).`;
-    } else if ((type === 'expense' || type === 'transfer') && out > bal) {
+    } else if (card.kind !== 'credit' && (type === 'expense' || type === 'transfer') && out > bal) {
       return `Es más que el saldo de ${card.name} (${cop(bal)}).`;
     }
     if (type === 'transfer' && to?.kind === 'credit') {
@@ -219,17 +226,31 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     const input: MovementInput = { cardId: card.id, kind, amount: signed, description: description.trim(), category: validCategory, linkId: null, date };
     const label = kindLabel(card, kind);
 
+    const count = withInstallments ? installments : 1;
+    const inParts = count > 1 ? ` en ${count} cuotas` : '';
     if (editing && !replacesGroup) {
       const prev = editing;
       store.updateMovement(editing.id, input);
-      toast({ text: `${label} actualizado`, action: { label: 'Deshacer', run: () => useStore.getState().updateMovement(prev.id, prev) } });
-    } else {
-      const id = store.addMovement(input);
+      if (count > 1 || prevInstallments > 1) store.setInstallments(editing.id, count);
       toast({
-        text: editing ? `${label} actualizado` : `${label} de ${cop(amount)} en ${card.name}`,
+        text: `${label} actualizado`,
         action: {
           label: 'Deshacer',
           run: () => {
+            useStore.getState().updateMovement(prev.id, prev);
+            if (count > 1 || prevInstallments > 1) useStore.getState().setInstallments(prev.id, prevInstallments);
+          },
+        },
+      });
+    } else {
+      const id = store.addMovement(input);
+      if (count > 1) store.setInstallments(id, count);
+      toast({
+        text: editing ? `${label} actualizado` : `${label} de ${cop(amount)}${inParts} en ${card.name}`,
+        action: {
+          label: 'Deshacer',
+          run: () => {
+            useStore.getState().setInstallments(id, 1);
             useStore.getState().removeMovement(id);
             if (before.length) useStore.getState().restoreMovements(before);
           },
@@ -357,6 +378,29 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
             )}
           </Field>
 
+          {withInstallments && (
+            <Field
+              label="Cuotas"
+              hint={
+                installments > 1 && amount
+                  ? `${cop(Math.round(amount / installments))} al mes desde el pago del ${shortDate(firstInstallmentPay(card!, date))}. Si te cobran intereses, ajusta la cuota en ${isLoan(card!) ? 'Cuotas' : 'Diferidos'}.`
+                  : isLoan(card!)
+                    ? 'En cuántas cuotas la pagas.'
+                    : 'A 1 cuota se paga completa en el próximo extracto.'
+              }
+            >
+              {(id) => (
+                <select id={id} className="input" value={installments} onChange={(e) => setInstallments(Number(e.target.value))}>
+                  {INSTALLMENTS.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 cuota' : `${n} cuotas`}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
+
           {type === 'transfer' && atm && (
             <Field label="Comisión del cajero (opcional)" error={errors.fee} hint="Se registra como gasto en la categoría Comisiones.">
               {(id) => <MoneyInput id={id} value={fee} onChange={setFee} />}
@@ -473,7 +517,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
 
 function hintFor(type: UIType, card: Card, kind: MovementKind) {
   const credit = card.kind === 'credit';
-  if (type === 'expense') return credit ? 'Sube la deuda de la tarjeta.' : 'Baja el saldo y cuenta como gasto del mes.';
+  if (type === 'expense') return credit ? (isLoan(card) ? 'Sube la deuda del crédito.' : 'Sube la deuda de la tarjeta.') : 'Baja el saldo y cuenta como gasto del mes.';
   if (type === 'in') return credit ? 'Devolución o reembolso: baja la deuda y descuenta de tus gastos.' : 'Sube el saldo y cuenta como ingreso del mes.';
   if (type === 'transfer') return credit ? 'Sale de la tarjeta de crédito (avance): sube la deuda.' : 'Mueve dinero entre tus cuentas y tarjetas. No es gasto ni ingreso.';
   if (kind === 'adjust') return 'Corrección de saldo. Puedes cambiar el valor o la fecha.';

@@ -16,7 +16,8 @@ export interface Toast {
 
 interface UIState {
   movementSheet: MovementSheetState | null;
-  cardSheet: { card: Card | null } | null;
+  /** `loan`: abrir el formulario de una cuenta nueva ya como crédito o préstamo. */
+  cardSheet: { card: Card | null; loan?: boolean } | null;
   accountOpen: boolean;
   cashOpen: boolean;
   /** Importar extracto (con la cuenta sugerida). */
@@ -25,7 +26,7 @@ interface UIState {
   toasts: Toast[];
   openMovement: (s?: MovementSheetState) => void;
   closeMovement: () => void;
-  openCard: (card?: Card | null) => void;
+  openCard: (card?: Card | null, opts?: { loan?: boolean }) => void;
   closeCard: () => void;
   setAccount: (open: boolean) => void;
   setCash: (open: boolean) => void;
@@ -49,7 +50,7 @@ export const useUI = create<UIState>((set, get) => ({
   toasts: [],
   openMovement: (s = {}) => set({ movementSheet: s }),
   closeMovement: () => set({ movementSheet: null }),
-  openCard: (card = null) => set({ cardSheet: { card } }),
+  openCard: (card = null, opts) => set({ cardSheet: { card, loan: opts?.loan } }),
   closeCard: () => set({ cardSheet: null }),
   setAccount: (accountOpen) => set({ accountOpen }),
   setCash: (cashOpen) => set({ cashOpen }),

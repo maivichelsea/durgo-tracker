@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { del, get, set } from 'idb-keyval';
-import type { Card, CustomCategory, Movement } from '../data/types';
+import type { Card, CustomCategory, Movement, Deferred } from '../data/types';
 import { today } from '../lib/dates';
-import { baseForTarget, currentBalance } from '../lib/finance';
+import { baseForTarget, currentBalance, purchasePlan } from '../lib/finance';
 
 /**
  * Los datos viven primero en IndexedDB del dispositivo (funciona sin internet; las fotos no caben
@@ -68,6 +68,13 @@ interface State {
   updateCard: (id: string, input: CardInput) => void;
   removeCard: (id: string) => void;
   moveCard: (id: string, dir: -1 | 1) => void;
+  /** Reemplaza los diferidos de una tarjeta de crédito. */
+  setDeferred: (cardId: string, deferred: Deferred[]) => void;
+  /**
+   * Cuotas de una compra en tarjeta o crédito: 1 quita el plan; más de 1 lo crea o lo actualiza.
+   * Si nada cambió (mismas cuotas, valor y fecha), conserva la cuota que hayas ajustado a mano.
+   */
+  setInstallments: (movementId: string, count: number) => void;
   addMovement: (input: MovementInput) => string;
   updateMovement: (id: string, input: MovementInput) => void;
   /** Elimina el movimiento y, si es parte de una transferencia, todas sus partes. Devuelve lo eliminado (para deshacer). */
@@ -105,6 +112,37 @@ export const useStore = create<State>()(
         setState((s) => ({ cards: [...s.cards, card], sync: markDirty(s, [[id, 'cards']]) }));
         return id;
       },
+      setDeferred: (cardId, deferred) =>
+        setState((s) => {
+          const c = s.cards.find((x) => x.id === cardId);
+          if (!c?.credit) return s;
+          const next: Card = { ...c, credit: { ...c.credit, deferred }, updatedAt: now() };
+          return { cards: s.cards.map((x) => (x.id === cardId ? next : x)), sync: markDirty(s, [[cardId, 'cards']]) };
+        }),
+      setInstallments: (movementId, count) =>
+        setState((s) => {
+          const m = s.movements.find((x) => x.id === movementId);
+          const entries: [string, Table][] = [];
+          let existing: Deferred | undefined;
+          // Se quita el plan de donde esté (la compra pudo cambiar de tarjeta).
+          let cards = s.cards.map((c) => {
+            const found = c.credit?.deferred?.find((d) => d.movementId === movementId);
+            if (!found) return c;
+            existing = found;
+            entries.push([c.id, 'cards']);
+            return { ...c, credit: { ...c.credit!, deferred: c.credit!.deferred!.filter((d) => d !== found) }, updatedAt: now() };
+          });
+          const card = m && cards.find((c) => c.id === m.cardId);
+          if (m && card?.kind === 'credit' && card.credit && m.kind === 'expense' && count > 1) {
+            const fresh = purchasePlan(card, m, count, existing?.id ?? uid());
+            const same = existing && existing.total === count && existing.price === fresh.price && existing.lastMonth === fresh.lastMonth;
+            const plan = same ? { ...existing!, label: fresh.label } : fresh;
+            cards = cards.map((c) => (c.id === card.id ? { ...c, credit: { ...c.credit!, deferred: [...(c.credit!.deferred ?? []), plan] }, updatedAt: now() } : c));
+            if (!entries.some(([id]) => id === card.id)) entries.push([card.id, 'cards']);
+          }
+          if (!entries.length) return s;
+          return { cards, sync: markDirty(s, entries) };
+        }),
       ensureCash: () => {
         const existing = sortedCards(getState().cards).find((c) => c.kind === 'cash');
         if (existing) return existing.id;

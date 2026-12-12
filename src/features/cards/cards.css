@@ -788,3 +788,134 @@
   top: 32px;
   background: linear-gradient(135deg, #3a3833, #22211e);
 }
+
+/* ───────── Diferidos ───────── */
+.deferred {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.deferred__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.deferred__head h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.deferred__head .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.deferred__sum {
+  color: var(--text-2);
+}
+.deferred__sum b {
+  color: var(--text);
+}
+.deferred__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dfr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dfr.is-done .dfr__text {
+  opacity: 0.6;
+}
+.dfr__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.dfr__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+}
+.dfr__sub {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.dfr__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dfr__amount {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.min-line {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 10px);
+  background: var(--bg-soft);
+  font-size: 13.5px;
+}
+.min-line--ok b {
+  color: var(--ok);
+}
+.min-line__parts {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* ───────── Créditos sin tarjeta ───────── */
+.loans {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+.loans__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.loans__head h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.loans__empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.loans__empty:hover {
+  background: var(--bg-soft);
+}
+.loans__empty > span {
+  display: grid;
+  gap: 2px;
+  color: var(--text);
+}
