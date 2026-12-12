@@ -242,18 +242,15 @@ function DeferredSheet({
   );
 }
 
-/** Pago mínimo (cuando hay diferidos) junto al pago total del extracto. */
-export function MinimumLine({ min, open, loan = false }: { min: MinimumPayment; open: boolean; loan?: boolean }) {
-  const parts = loan ? [`cuotas ${cop(min.deferred)}`] : [`diferidos ${cop(min.deferred)}`, `compras ${cop(min.purchases)}`];
-  if (min.fee > 0) parts.push(`cuota de manejo ${cop(min.fee)}`);
+/** Pago mínimo junto al pago total del extracto. Antes del corte es un estimado que crece con cada compra. */
+export function MinimumLine({ min, open, loan = false, title }: { min: MinimumPayment; open: boolean; loan?: boolean; title?: string }) {
   return (
     <p className={`min-line ${min.remaining === 0 ? 'min-line--ok' : ''}`}>
       <span>
-        {loan ? 'Cuota del mes' : 'Pago mínimo'}
+        {title ?? (loan ? 'Cuota del mes' : 'Pago mínimo')}
         {open ? ' (va en)' : ''}: <b className="amt tnum">{cop(min.amount)}</b>
         {min.remaining === 0 && min.amount > 0 ? ' · cubierto' : min.remaining < min.amount ? ` · falta ${cop(min.remaining)}` : ''}
       </span>
-      <span className="min-line__parts tnum">{parts.join(' + ')}</span>
     </p>
   );
 }

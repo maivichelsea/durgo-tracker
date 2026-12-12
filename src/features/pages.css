@@ -1563,3 +1563,125 @@ a.link-btn {
 .hero__side .stat:has(.meter) {
   grid-column: 1 / -1;
 }
+
+/* ───────── Repetir cada mes ───────── */
+.repeat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+}
+.repeat.is-on {
+  border-color: var(--text);
+  background: var(--bg-soft);
+}
+.repeat input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--text);
+}
+.repeat__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  font-size: 14px;
+}
+.repeat__text > span {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.repeat__icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* ───────── Suscripciones (Inicio) ───────── */
+.subs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sub__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sub__main:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.sub__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.sub__text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub__text span {
+  line-height: 1.3;
+}
+.sub__end {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.sub.is-paused .sub__main {
+  opacity: 0.6;
+}
+
+/* Logos de entidades de crédito */
+.lender-icon {
+  background: var(--track);
+  color: var(--text-2);
+}
+.chip--logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+/* Calendario: próximo pago estimado */
+.next-est {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.next-est > p {
+  margin: -6px 0 8px;
+}
+.next-est__amt {
+  display: grid;
+  justify-items: end;
+  flex: none;
+  gap: 2px;
+}
+.event__mon {
+  display: block;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1;
+}

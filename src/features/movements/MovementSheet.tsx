@@ -10,6 +10,9 @@ import { cop } from '../../lib/money';
 import { cashDraft, CASH_DRAFT_ID, sortedCards, uid, useStore, type MovementInput } from '../../store/useStore';
 import { lastCard, rememberCard, useUI, type MovementSheetState } from '../../app/ui';
 import { categoriesFor, type Category } from '../../data/categories';
+import { isSubscriptionCategory, recurringOf } from '../../lib/recurring';
+import { LenderLogo } from '../../components/LenderLogo';
+import { lenderFor } from '../../data/lenders';
 import { detectService, POPULAR_SERVICES, SERVICES } from '../../data/services';
 import { CategoryBadge, ServiceLogo } from '../../components/CategoryIcon';
 import { skin } from '../cards/meta';
@@ -41,6 +44,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const rawCards = useStore((s) => s.cards);
   const movements = useStore((s) => s.movements);
   const custom = useStore((s) => s.categories);
+  const recurringList = useStore((s) => s.recurring);
   const openCategory = useUI((s) => s.openCategory);
   const toast = useUI((s) => s.toast);
   // El efectivo siempre se puede elegir: si aún no tiene cuenta, se crea al guardar.
@@ -88,6 +92,9 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   // Cuotas de una compra con tarjeta o crédito (el plan vive en la tarjeta: ver setInstallments).
   const prevInstallments = editing ? (rawCards.flatMap((c) => c.credit?.deferred ?? []).find((d) => d.movementId === editing.id)?.total ?? 1) : 1;
   const [installments, setInstallments] = useState(prevInstallments);
+  // Suscripción: el gasto se repite solo cada mes el mismo día.
+  const existingRec = editing ? recurringOf(editing, recurringList) : null;
+  const [repeatChoice, setRepeat] = useState<boolean | null>(null);
   const [category, setCategory] = useState<string | null>(isTransferEdit ? null : (editing?.category ?? null));
   // Si la persona ya eligió categoría, no se cambia sola al escribir la descripción.
   const [categoryTouched, setCategoryTouched] = useState(!!editing?.category);
@@ -107,6 +114,10 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
 
   const categories = card && type !== 'transfer' ? categoriesFor(kind, card.kind === 'credit', custom) : [];
   const validCategory = categories.some((c) => c.id === category) ? category : null;
+  const isSub = type === 'expense' && isSubscriptionCategory(validCategory, custom);
+  const showRepeat = type === 'expense' && (isSub || !!existingRec);
+  const repeat = showRepeat && (repeatChoice ?? (existingRec ? existingRec.active : !editing && isSub));
+  const repeatDay = Number(date.slice(8, 10)) || 1;
 
   // Las categorías más usadas primero; las demás detrás de "Ver todas".
   const uses = useMemo(() => {
@@ -228,28 +239,55 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
 
     const count = withInstallments ? installments : 1;
     const inParts = count > 1 ? ` en ${count} cuotas` : '';
+
+    /** Crea, actualiza o pausa la suscripción y registra los meses que ya pasaron. */
+    const applyRepeat = (movementId: string): { recId: string | null; created: string[] } => {
+      const st = useStore.getState();
+      if (existingRec) {
+        const patch = { ...existingRec, active: repeat };
+        // Si cambias el mes más reciente, el cambio sigue en los próximos meses.
+        if (repeat && date.slice(0, 7) >= existingRec.throughMonth)
+          Object.assign(patch, { cardId: card.id, amount, description: description.trim(), category: validCategory, day: repeatDay });
+        const changed = (['active', 'cardId', 'amount', 'description', 'category', 'day'] as const).some((k) => patch[k] !== existingRec[k]);
+        if (changed) st.updateRecurring(existingRec.id, patch);
+        return { recId: null, created: st.runRecurring() };
+      }
+      if (!repeat) return { recId: null, created: [] };
+      const recId = st.startRecurring(movementId);
+      return { recId, created: useStore.getState().runRecurring() };
+    };
+    const repeatText = (n: number) => (repeat && !existingRec ? ` · se repetirá el día ${repeatDay} de cada mes${n ? `; también registré ${n === 1 ? '1 mes atrasado' : `${n} meses atrasados`}` : ''}` : '');
     if (editing && !replacesGroup) {
       const prev = editing;
       store.updateMovement(editing.id, input);
       if (count > 1 || prevInstallments > 1) store.setInstallments(editing.id, count);
+      const prevRec = existingRec;
+      const rep = applyRepeat(editing.id);
       toast({
-        text: `${label} actualizado`,
+        text: `${label} actualizado${existingRec && existingRec.active && !repeat ? ' · ya no se repetirá' : repeatText(rep.created.length)}`,
         action: {
           label: 'Deshacer',
           run: () => {
-            useStore.getState().updateMovement(prev.id, prev);
-            if (count > 1 || prevInstallments > 1) useStore.getState().setInstallments(prev.id, prevInstallments);
+            const st = useStore.getState();
+            st.updateMovement(prev.id, prev);
+            if (count > 1 || prevInstallments > 1) st.setInstallments(prev.id, prevInstallments);
+            rep.created.forEach((id) => st.removeMovement(id));
+            if (rep.recId) st.removeRecurring(rep.recId);
+            else if (prevRec) st.updateRecurring(prevRec.id, prevRec);
           },
         },
       });
     } else {
       const id = store.addMovement(input);
       if (count > 1) store.setInstallments(id, count);
+      const rep = applyRepeat(id);
       toast({
-        text: editing ? `${label} actualizado` : `${label} de ${cop(amount)}${inParts} en ${card.name}`,
+        text: editing ? `${label} actualizado` : `${label} de ${cop(amount)}${inParts} en ${card.name}${repeatText(rep.created.length)}`,
         action: {
           label: 'Deshacer',
           run: () => {
+            rep.created.forEach((mid) => useStore.getState().removeMovement(mid));
+            if (rep.recId) useStore.getState().removeRecurring(rep.recId);
             useStore.getState().setInstallments(id, 1);
             useStore.getState().removeMovement(id);
             if (before.length) useStore.getState().restoreMovements(before);
@@ -477,6 +515,23 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
             </fieldset>
           )}
 
+          {showRepeat && card && (
+            <label className={`repeat ${repeat ? 'is-on' : ''}`}>
+              <input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />
+              <span className="repeat__text">
+                <b>Repetir cada mes</b>
+                <span>
+                  {repeat
+                    ? `Durgo lo registra solo el día ${repeatDay} de cada mes en ${card.name}.`
+                    : existingRec
+                      ? 'No se registrará en los próximos meses.'
+                      : 'Actívalo si se cobra todos los meses.'}
+                </span>
+              </span>
+              <Icon name="repeat" size={18} className="repeat__icon" />
+            </label>
+          )}
+
           <Field label="Descripción (opcional)">
             {(id) => (
               <input
@@ -545,6 +600,8 @@ function CardPicker({ cards, value, onChange, label }: { cards: Card[]; value: s
 }
 
 export function CardSwatch({ card, size = 'sm' }: { card: Card; size?: 'sm' | 'md' }) {
+  // Los créditos no tienen tarjeta: se muestra el logo de la entidad.
+  if (isLoan(card)) return <LenderLogo lender={lenderFor(card)} size={size === 'md' ? 32 : 20} />;
   return (
     <span className={`swatch-mini swatch-mini--${size}`} style={card.photo ? undefined : { background: skin(card.color).bg }} aria-hidden="true">
       {card.photo && <img src={card.photo} alt="" />}

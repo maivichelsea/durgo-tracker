@@ -118,3 +118,27 @@ export interface CustomCategory {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * Gasto que se repite cada mes el mismo día (suscripciones: Netflix, Spotify, gimnasio…).
+ * Durgo registra solo el movimiento de cada mes cuando llega su fecha.
+ */
+export interface Recurring {
+  id: string;
+  cardId: string;
+  amount: number;
+  description: string;
+  category: string | null;
+  /** Día del mes (1–31; en meses más cortos, el último día). */
+  day: number;
+  /** Mes (YYYY-MM) del primer cobro. */
+  startMonth: string;
+  /** Último mes (YYYY-MM) ya registrado: lo siguiente se genera desde el mes después. */
+  throughMonth: string;
+  /** false = pausada o cancelada: no se registran más meses. */
+  active: boolean;
+  /** Movimiento con el que se creó (el primer mes). */
+  firstMovementId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

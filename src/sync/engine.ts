@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
-import type { Card, CustomCategory, Movement } from '../data/types';
+import type { Card, CustomCategory, Movement, Recurring } from '../data/types';
 import { EMPTY_SYNC, useStore, type SyncMeta, type Table } from '../store/useStore';
 import {
   cardToRow,
@@ -13,6 +13,9 @@ import {
   type CardRow,
   type CategoryRow,
   type MovementRow,
+  recurringToRow,
+  rowToRecurring,
+  type RecurringRow,
 } from './rows';
 import { PHOTO_BUCKET, supabase } from './supabase';
 
@@ -59,6 +62,13 @@ function friendly(e: unknown): string {
   return msg;
 }
 
+/**
+ * La tabla de suscripciones llegó después (migración 004). Si aún no existe en Supabase,
+ * se sigue sincronizando lo demás y las suscripciones esperan aquí hasta que se cree.
+ */
+const missingTable = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === 'PGRST205' || e.code === '42P01' || /could not find the table|does not exist/i.test(e.message ?? ''));
+
 const isOffline = (e: unknown) => !navigator.onLine || (e instanceof TypeError && /fetch|network/i.test(e.message));
 
 // ───────────── Subir ─────────────
@@ -93,8 +103,10 @@ async function push(userId: string) {
   }
 
   // Foto instantánea de lo que se sube, para no borrar de "pendientes" algo editado durante la subida.
-  const { cards, movements, categories } = getStore();
+  const { cards, movements, categories, recurring } = getStore();
   const snapshot = new Map<string, string>();
+  const recurringRows: RecurringRow[] = [];
+  const recurringStamps = new Map<string, string>();
   const cardRows: CardRow[] = [];
   const movementRows: MovementRow[] = [];
   const categoryRows: CategoryRow[] = [];
@@ -110,6 +122,12 @@ async function push(userId: string) {
       if (c) {
         categoryRows.push(categoryToRow(c));
         snapshot.set(id, c.updatedAt);
+      }
+    } else if (table === 'recurring') {
+      const r = recurring.find((x) => x.id === id);
+      if (r) {
+        recurringRows.push(recurringToRow(r));
+        recurringStamps.set(id, r.updatedAt);
       }
     } else {
       const m = movements.find((x) => x.id === id);
@@ -134,9 +152,22 @@ async function push(userId: string) {
     if (error) throw error;
   }
 
+  // Suscripciones: solo si la tabla ya existe en Supabase.
+  let recurringReady = true;
+  for (let i = 0; i < recurringRows.length; i += PAGE) {
+    const { error } = await supabase.from('recurring').upsert(recurringRows.slice(i, i + PAGE));
+    if (missingTable(error)) {
+      recurringReady = false;
+      break;
+    }
+    if (error) throw error;
+  }
+  if (recurringReady) for (const [id, at] of recurringStamps) snapshot.set(id, at);
+
   // Borrados: se marcan en la nube para que los otros dispositivos también los quiten.
   const doneTombs: string[] = [];
-  for (const table of ['cards', 'movements', 'categories'] as Table[]) {
+  for (const table of ['cards', 'movements', 'categories', 'recurring'] as Table[]) {
+    if (table === 'recurring' && !recurringReady) continue;
     const group = tombs.filter(([, t]) => t.table === table);
     // Se agrupan por hora del borrado (al borrar una tarjeta, todos sus movimientos comparten hora).
     const byAt = new Map<string, string[]>();
@@ -145,6 +176,7 @@ async function push(userId: string) {
       for (let i = 0; i < ids.length; i += 200) {
         const chunk = ids.slice(i, i + 200);
         const { error } = await supabase.from(table).update({ deleted: true, updated_at: at }).in('id', chunk);
+        if (table === 'recurring' && missingTable(error)) break;
         if (error) throw error;
         doneTombs.push(...chunk);
       }
@@ -155,7 +187,15 @@ async function push(userId: string) {
     const dirty = { ...m.dirty };
     const s = getStore();
     for (const [id, at] of snapshot) {
-      const cur = dirty[id] === 'cards' ? s.cards.find((c) => c.id === id) : dirty[id] === 'categories' ? s.categories.find((c) => c.id === id) : s.movements.find((x) => x.id === id);
+      const t = dirty[id];
+      const cur =
+        t === 'cards'
+          ? s.cards.find((c) => c.id === id)
+          : t === 'categories'
+            ? s.categories.find((c) => c.id === id)
+            : t === 'recurring'
+              ? s.recurring.find((r) => r.id === id)
+              : s.movements.find((x) => x.id === id);
       if (!cur || cur.updatedAt === at) delete dirty[id];
     }
     const tombstones = { ...m.tombstones };
@@ -188,12 +228,16 @@ async function downloadPhoto(path: string): Promise<string | null> {
 
 async function pull() {
   const { cursors } = getStore().sync;
-  const [cardRows, movementRows, categoryRows] = await Promise.all([
+  const [cardRows, movementRows, categoryRows, recurringRows] = await Promise.all([
     fetchSince<CardRow>('cards', cursors.cards),
     fetchSince<MovementRow>('movements', cursors.movements),
     fetchSince<CategoryRow>('categories', cursors.categories ?? null),
+    fetchSince<RecurringRow>('recurring', cursors.recurring ?? null).catch((e) => {
+      if (missingTable(e)) return [] as RecurringRow[];
+      throw e;
+    }),
   ]);
-  if (!cardRows.length && !movementRows.length && !categoryRows.length) return;
+  if (!cardRows.length && !movementRows.length && !categoryRows.length && !recurringRows.length) return;
 
   // Fotos nuevas: se bajan antes de tocar el estado para aplicarlo todo de una vez.
   const photos = new Map<string, string | null>();
@@ -208,6 +252,7 @@ async function pull() {
     const cards = new Map(s.cards.map((c) => [c.id, c]));
     const movements = new Map(s.movements.map((m) => [m.id, m]));
     const categories = new Map(s.categories.map((c) => [c.id, c]));
+    const recurring = new Map(s.recurring.map((r) => [r.id, r]));
     const dirty = { ...s.sync.dirty };
     const tombstones = { ...s.sync.tombstones };
 
@@ -234,12 +279,14 @@ async function pull() {
     });
     apply<Movement, MovementRow>(movementRows, movements, (r) => rowToMovement(r));
     apply<CustomCategory, CategoryRow>(categoryRows, categories, (r) => rowToCategory(r));
+    apply<Recurring, RecurringRow>(recurringRows, recurring, (r) => rowToRecurring(r));
 
     const last = (rows: { synced_at?: string }[], prev: string | null) => rows[rows.length - 1]?.synced_at ?? prev;
     return {
       cards: [...cards.values()],
       movements: [...movements.values()],
       categories: [...categories.values()],
+      recurring: [...recurring.values()],
       sync: {
         ...s.sync,
         dirty,
@@ -248,6 +295,7 @@ async function pull() {
           cards: last(cardRows, s.sync.cursors.cards),
           movements: last(movementRows, s.sync.cursors.movements),
           categories: last(categoryRows, s.sync.cursors.categories ?? null),
+          recurring: last(recurringRows, s.sync.cursors.recurring ?? null),
         },
       },
     };
@@ -292,9 +340,16 @@ export function scheduleSync(ms = 1200) {
 // ───────────── Sesión ─────────────
 
 let channel: RealtimeChannel | null = null;
+// Canal aparte: si la tabla de suscripciones aún no existe, no afecta los avisos de lo demás.
+let recurringChannel: RealtimeChannel | null = null;
 
 function listen(userId: string) {
   channel?.unsubscribe();
+  recurringChannel?.unsubscribe();
+  recurringChannel = supabase
+    .channel(`durgo-rec-${userId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'recurring', filter: `user_id=eq.${userId}` }, () => scheduleSync(400))
+    .subscribe();
   channel = supabase
     .channel(`durgo-${userId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cards', filter: `user_id=eq.${userId}` }, () => scheduleSync(400))
@@ -320,6 +375,8 @@ async function onSession(session: Session | null) {
   if (!session?.user) {
     channel?.unsubscribe();
     channel = null;
+    recurringChannel?.unsubscribe();
+    recurringChannel = null;
     useSync.setState({ user: null, status: 'off', ready: true });
     return;
   }
@@ -328,17 +385,18 @@ async function onSession(session: Session | null) {
   useSync.setState({ user, ready: true });
   if (prev?.id === user.id) return;
 
-  const { sync, cards, movements, categories } = useStore.getState();
+  const { sync, cards, movements, categories, recurring } = useStore.getState();
   if (sync.userId !== user.id) {
     if (sync.userId) {
       // Los datos de este dispositivo eran de otra cuenta: empezar limpio y bajar los de esta.
-      useStore.setState({ cards: [], movements: [], categories: [], sync: { ...EMPTY_SYNC, userId: user.id } });
+      useStore.setState({ cards: [], movements: [], categories: [], recurring: [], sync: { ...EMPTY_SYNC, userId: user.id } });
     } else {
       // Primera vez con cuenta: lo que ya había aquí se sube completo.
       const dirty: SyncMeta['dirty'] = {};
       for (const c of cards) dirty[c.id] = 'cards';
       for (const m of movements) dirty[m.id] = 'movements';
       for (const c of categories) dirty[c.id] = 'categories';
+      for (const r of recurring) dirty[r.id] = 'recurring';
       useStore.setState({ cards: cards.map((c) => ({ ...c, photoPath: null })), sync: { ...EMPTY_SYNC, userId: user.id, dirty } });
     }
   }

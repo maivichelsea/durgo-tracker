@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { del, get, set } from 'idb-keyval';
-import type { Card, CustomCategory, Movement, Deferred } from '../data/types';
+import type { Card, CustomCategory, Movement, Deferred, Recurring } from '../data/types';
 import { today } from '../lib/dates';
-import { baseForTarget, currentBalance, purchasePlan } from '../lib/finance';
+import { baseForTarget, currentBalance, purchasePlan, shiftMonth } from '../lib/finance';
+import { occurrenceDate, occurrenceId, pendingMonths, recurringOf } from '../lib/recurring';
 
 /**
  * Los datos viven primero en IndexedDB del dispositivo (funciona sin internet; las fotos no caben
@@ -27,7 +28,7 @@ export function uid(): string {
 
 const now = () => new Date().toISOString();
 
-export type Table = 'cards' | 'movements' | 'categories';
+export type Table = 'cards' | 'movements' | 'categories' | 'recurring';
 
 export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt' | 'order' | 'baseBalance' | 'photoPath'> & {
   /** Saldo actual que escribió la persona (en crédito: deuda actual). */
@@ -37,6 +38,8 @@ export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt' | 'order' | 
 export type MovementInput = Omit<Movement, 'id' | 'createdAt' | 'updatedAt'>;
 
 export type CategoryInput = Omit<CustomCategory, 'id' | 'createdAt' | 'updatedAt'>;
+
+export type RecurringInput = Pick<Recurring, 'cardId' | 'amount' | 'description' | 'category' | 'day' | 'active'>;
 
 export interface SyncMeta {
   /** Usuario de la nube dueño de estos datos locales. null = datos solo locales. */
@@ -49,13 +52,15 @@ export interface SyncMeta {
   cursors: Record<Table, string | null>;
 }
 
-export const EMPTY_SYNC: SyncMeta = { userId: null, dirty: {}, tombstones: {}, cursors: { cards: null, movements: null, categories: null } };
+export const EMPTY_SYNC: SyncMeta = { userId: null, dirty: {}, tombstones: {}, cursors: { cards: null, movements: null, categories: null, recurring: null } };
 
 interface State {
   cards: Card[];
   movements: Movement[];
   /** Categorías creadas por la persona. */
   categories: CustomCategory[];
+  /** Gastos que se repiten cada mes (suscripciones). */
+  recurring: Recurring[];
   hydrated: boolean;
   /** Último día (YYYY-MM-DD) en que se mostró una notificación del sistema. */
   lastNotified: string | null;
@@ -87,6 +92,14 @@ interface State {
   removeCategory: (id: string) => { category: CustomCategory; movementIds: string[] } | null;
   restoreCategory: (category: CustomCategory, movementIds: string[]) => void;
   setLastNotified: (day: string) => void;
+  /** Convierte un gasto en suscripción: desde su mes, se registra solo cada mes el mismo día. */
+  startRecurring: (movementId: string) => string | null;
+  updateRecurring: (id: string, input: RecurringInput) => void;
+  /** Borra la suscripción; los meses ya registrados se quedan. */
+  removeRecurring: (id: string) => Recurring | null;
+  restoreRecurring: (r: Recurring) => void;
+  /** Registra los meses de suscripción que ya llegaron. Devuelve los ids de los movimientos creados. */
+  runRecurring: (todayIso?: string) => string[];
 }
 
 const markDirty = (s: State, entries: [string, Table][]): SyncMeta => ({
@@ -100,6 +113,7 @@ export const useStore = create<State>()(
       cards: [],
       movements: [],
       categories: [],
+      recurring: [],
       hydrated: false,
       lastNotified: null,
       sync: EMPTY_SYNC,
@@ -207,6 +221,12 @@ export const useStore = create<State>()(
           return {
             cards: s.cards.filter((c) => c.id !== id),
             movements: s.movements.filter((m) => m.cardId !== id),
+            recurring: s.recurring.filter((r) => {
+              if (r.cardId !== id) return true;
+              tombstones[r.id] = { table: 'recurring', at };
+              delete dirty[r.id];
+              return false;
+            }),
             sync: { ...s.sync, dirty, tombstones },
           };
         }),
@@ -308,13 +328,107 @@ export const useStore = create<State>()(
           });
           return { categories: [...s.categories, { ...category, updatedAt: t }], movements, sync: { ...s.sync, dirty, tombstones } };
         }),
+      startRecurring: (movementId) => {
+        const m = getState().movements.find((x) => x.id === movementId);
+        if (!m || m.kind !== 'expense') return null;
+        const existing = recurringOf(m, getState().recurring);
+        if (existing) {
+          if (!existing.active) getState().updateRecurring(existing.id, { ...existing, active: true });
+          return existing.id;
+        }
+        const id = uid();
+        const t = now();
+        const month = m.date.slice(0, 7);
+        const r: Recurring = {
+          id,
+          cardId: m.cardId,
+          amount: m.amount,
+          description: m.description,
+          category: m.category,
+          day: Number(m.date.slice(8, 10)),
+          startMonth: month,
+          throughMonth: month,
+          active: true,
+          firstMovementId: m.id,
+          createdAt: t,
+          updatedAt: t,
+        };
+        setState((s) => ({ recurring: [...s.recurring, r], sync: markDirty(s, [[id, 'recurring']]) }));
+        return id;
+      },
+      updateRecurring: (id, input) =>
+        setState((s) => {
+          const r = s.recurring.find((x) => x.id === id);
+          if (!r) return s;
+          // Solo los campos editables: el avance de meses (throughMonth) lo lleva runRecurring.
+          const { cardId, amount, description, category, day, active } = input;
+          const next: Recurring = { ...r, cardId, amount, description, category, day, active, updatedAt: now() };
+          // Al reanudar no se cobran de golpe los meses en pausa: se sigue desde el mes actual.
+          if (!r.active && input.active) {
+            const cur = today().slice(0, 7);
+            const curDate = occurrenceDate(next.day, cur);
+            const resume = curDate <= today() ? cur : shiftMonth(cur, -1);
+            if (resume > next.throughMonth) next.throughMonth = shiftMonth(resume, -1);
+          }
+          return { recurring: s.recurring.map((x) => (x.id === id ? next : x)), sync: markDirty(s, [[id, 'recurring']]) };
+        }),
+      removeRecurring: (id) => {
+        const r = getState().recurring.find((x) => x.id === id) ?? null;
+        if (!r) return null;
+        setState((s) => {
+          const dirty = { ...s.sync.dirty };
+          delete dirty[id];
+          return {
+            recurring: s.recurring.filter((x) => x.id !== id),
+            sync: { ...s.sync, dirty, tombstones: { ...s.sync.tombstones, [id]: { table: 'recurring', at: now() } } },
+          };
+        });
+        return r;
+      },
+      restoreRecurring: (r) =>
+        setState((s) => {
+          if (s.recurring.some((x) => x.id === r.id)) return s;
+          const tombstones = { ...s.sync.tombstones };
+          delete tombstones[r.id];
+          const next = { ...r, updatedAt: now() };
+          return { recurring: [...s.recurring, next], sync: { ...markDirty(s, [[r.id, 'recurring']]), tombstones } };
+        }),
+      runRecurring: (todayIso = today()) => {
+        const s = getState();
+        const cardIds = new Set(s.cards.map((c) => c.id));
+        const have = new Set(s.movements.map((m) => m.id));
+        const created: Movement[] = [];
+        const advanced: Recurring[] = [];
+        const t = now();
+        for (const r of s.recurring) {
+          if (!cardIds.has(r.cardId)) continue;
+          const months = pendingMonths(r, todayIso);
+          if (!months.length) continue;
+          for (const month of months) {
+            const id = occurrenceId(r.id, month);
+            // Ya existe, o se borró a propósito: no se vuelve a crear.
+            if (have.has(id) || s.sync.tombstones[id]) continue;
+            const date = occurrenceDate(r.day, month);
+            created.push({ id, cardId: r.cardId, kind: 'expense', amount: r.amount, description: r.description, category: r.category, linkId: null, date, createdAt: t, updatedAt: t });
+          }
+          advanced.push({ ...r, throughMonth: months[months.length - 1], updatedAt: t });
+        }
+        if (!advanced.length) return [];
+        const byId = new Map(advanced.map((r) => [r.id, r]));
+        setState((st) => ({
+          movements: [...st.movements, ...created],
+          recurring: st.recurring.map((r) => byId.get(r.id) ?? r),
+          sync: markDirty(st, [...created.map((m): [string, Table] => [m.id, 'movements']), ...advanced.map((r): [string, Table] => [r.id, 'recurring'])]),
+        }));
+        return created.map((m) => m.id);
+      },
       setLastNotified: (day) => setState({ lastNotified: day }),
     }),
     {
       name: 'durgo',
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => idbStorage),
-      partialize: ({ cards, movements, categories, lastNotified, sync }) => ({ cards, movements, categories, lastNotified, sync }),
+      partialize: ({ cards, movements, categories, recurring, lastNotified, sync }) => ({ cards, movements, categories, recurring, lastNotified, sync }),
       migrate: (persisted, version) => {
         const s = persisted as Partial<State>;
         if (version < 2) {
@@ -333,6 +447,10 @@ export const useStore = create<State>()(
         if (version < 5) {
           s.categories = s.categories ?? [];
           if (s.sync) s.sync = { ...s.sync, cursors: { ...s.sync.cursors, categories: null } };
+        }
+        if (version < 6) {
+          s.recurring = s.recurring ?? [];
+          if (s.sync) s.sync = { ...s.sync, cursors: { ...s.sync.cursors, recurring: null } };
         }
         return s as State;
       },

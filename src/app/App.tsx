@@ -52,6 +52,20 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [section]);
 
+  // Suscripciones: al abrir Durgo (y al volver a él) se registran los cobros del mes que ya llegaron.
+  const recurring = useStore((s) => s.recurring);
+  useEffect(() => {
+    if (!hydrated) return;
+    const run = () => {
+      const ids = useStore.getState().runRecurring();
+      if (ids.length) useUI.getState().toast({ text: ids.length === 1 ? 'Se registró 1 cobro de suscripción' : `Se registraron ${ids.length} cobros de suscripciones` });
+    };
+    run();
+    const onVisible = () => document.visibilityState === 'visible' && run();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [hydrated, recurring]);
+
   const reminders = useMemo(() => dueReminders(cards, movements), [cards, movements]);
   useSystemNotifications(reminders, cards);
 

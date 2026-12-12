@@ -397,12 +397,17 @@ export interface MinimumPayment {
 
 /**
  * Pago mínimo del extracto `due`: cuotas de los diferidos de ese mes + compras del ciclo + cuota de manejo.
- * Solo se calcula si la tarjeta tiene diferidos que se cobran ese mes (sin ellos, el mínimo es casi todo el extracto).
+ * Antes del corte (extracto abierto) siempre se estima con lo que llevas en el ciclo, para verlo crecer con cada compra.
+ * Con el extracto ya cortado, solo si hay diferidos ese mes (sin ellos, el mínimo es casi todo el extracto).
  * Es una estimación: el banco puede sumar intereses de compras a cuotas que Durgo no conoce.
  */
 export function minimumPayment(card: Card, movements: Movement[], due: PaymentDue): MinimumPayment | null {
   const c = card.credit;
-  if (!c?.deferred?.length) return null;
+  // Fecha que ya pasó de un extracto anterior al registro de la tarjeta: no hay cómo saberlo.
+  if (!c || due.status === 'unknown') return null;
+  const loan = c.type === 'loan';
+  const open = due.status === 'open' && !loan;
+  if (!c.deferred?.length && !open) return null;
   const month = monthOf(due.pay);
   // Planes de compras que ya no existen (se borró la compra) no cuentan.
   const alive = livePlans(c.deferred, movements);
@@ -411,7 +416,7 @@ export function minimumPayment(card: Card, movements: Movement[], due: PaymentDu
     const number = deferredInstallmentAt(d, month);
     return number === null ? [] : [{ deferred: d, number }];
   });
-  if (!items.length) return null;
+  if (!items.length && !open) return null;
   const deferred = items.reduce((s, i) => s + i.deferred.installment, 0);
 
   // Ciclo del extracto: del día siguiente al corte anterior hasta el corte.
@@ -420,7 +425,6 @@ export function minimumPayment(card: Card, movements: Movement[], due: PaymentDu
   let purchases = 0;
   let feeRecorded = 0;
   // En los créditos cada compra o desembolso se paga en su plan de cuotas: las compras del ciclo no suman aparte.
-  const loan = c.type === 'loan';
   for (const m of movements) {
     if (m.cardId !== card.id || m.date < a || m.date > b) continue;
     if (loan && m.category !== 'fees') continue;
@@ -439,9 +443,24 @@ export function minimumPayment(card: Card, movements: Movement[], due: PaymentDu
 
   const total = deferred + purchases + fee;
   // Nunca más que la deuda al corte (más la cuota de manejo si aún no está registrada).
-  const cap = due.statement + (feeRecorded ? 0 : configured);
+  // Si la tarjeta se registró después de ese corte, el saldo al corte no se conoce: el tope es la deuda actual.
+  const known = due.estimated ? Math.max(due.statement, currentBalance(card, movements) + due.paid) : due.statement;
+  const cap = known + (feeRecorded ? 0 : configured);
   const amount = Math.max(0, Math.min(total, cap));
+  // Ciclo que aún no empieza (meses más adelante en el calendario) y sin cuotas: nada que estimar.
+  if (!items.length && amount <= 0) return null;
   return { amount, deferred, purchases, fee, remaining: Math.max(0, amount - due.paid), items };
+}
+
+/**
+ * Próximo pago de una tarjeta de crédito cuyo corte aún no llega (hoy incluido):
+ * el que se arma con las compras del ciclo actual.
+ */
+export function openDue(card: Card, movements: Movement[], now = new Date()): PaymentDue | null {
+  const c = card.credit;
+  if (card.kind !== 'credit' || !c || c.type === 'loan') return null;
+  const cut = nextOnDay(c.cutDay, now);
+  return paymentDue(card, movements, nextOnDay(c.payDay, addDays(cut, 1)), now);
 }
 
 /** Diferidos vigentes: sin los planes cuya compra se borró (si se deshace el borrado, el plan vuelve solo). */

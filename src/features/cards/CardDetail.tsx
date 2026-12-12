@@ -3,7 +3,7 @@ import type { Card, Movement } from '../../data/types';
 import { Button, IconButton, Segmented, Tag } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState } from '../../components/Page';
-import { inDays, shortDate } from '../../lib/dates';
+import { addDays, inDays, nextOnDay, shortDate } from '../../lib/dates';
 import {
   convertRate,
   creditCycle,
@@ -12,6 +12,7 @@ import {
   isInflow,
   isLoan,
   minimumPayment,
+  paymentDue,
   sortMovements,
   upcomingDues,
   utilTone,
@@ -175,6 +176,9 @@ function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: num
   const tone = utilTone(used);
   const min = due ? minimumPayment(card, movements, due) : null;
   const loan = isLoan(card);
+  // Si el extracto anterior sigue por pagar, también se muestra cómo va el siguiente (antes de su corte).
+  const nextDue = due && !loan && due.status !== 'open' ? paymentDue(card, movements, nextOnDay(c.payDay, addDays(due.pay, 1))) : null;
+  const nextMin = nextDue?.status === 'open' ? minimumPayment(card, movements, nextDue) : null;
 
   return (
     <>
@@ -264,6 +268,7 @@ function CreditSummary({ card, debt, movements, cards }: { card: Card; debt: num
 
       {due && !loan && <DueLine due={due} />}
       {min && <MinimumLine min={min} open={due!.status === 'open'} loan={loan} />}
+      {nextMin && <MinimumLine min={nextMin} open title={`Mínimo del ${shortDate(nextDue!.pay)}`} />}
 
       <div className="remind">
         <Icon name="bell" size={16} />

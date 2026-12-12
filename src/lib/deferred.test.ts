@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, Deferred, Movement } from '../data/types';
-import { deferredInstallmentAt, deferredLastMonth, deferredLeft, firstInstallmentPay, isLoan, livePlans, minimumPayment, paymentDue, purchasePlan } from './finance';
+import { deferredInstallmentAt, deferredLastMonth, deferredLeft, firstInstallmentPay, isLoan, livePlans, minimumPayment, openDue, paymentDue, purchasePlan } from './finance';
 
 const rediferido: Deferred = { id: 'd1', label: 'Rediferido', installment: 150_000, total: 24, lastMonth: '2028-05' };
 
@@ -179,5 +179,97 @@ describe('pago de un crédito con cuotas', () => {
     // Febrero: no queda vencido enero aunque se deban 500.000.
     const feb = paymentDue(withPlan, ms, new Date(2027, 1, 5), new Date(2027, 1, 1));
     expect(feb).toMatchObject({ statement: 100_000, status: 'pending' });
+  });
+});
+
+describe('pago mínimo antes del corte', () => {
+  const visa: Card = {
+    id: 'v',
+    kind: 'credit',
+    name: 'Visa',
+    issuer: 'Banco',
+    last4: '',
+    photo: null,
+    photoPath: null,
+    color: 0,
+    baseBalance: 0,
+    credit: { limit: 5_000_000, cutDay: 25, payDay: 10, rate: { kind: 'ea', value: 0 } },
+    fee: { mode: 'none' },
+    remindDays: 3,
+    order: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  } as unknown as Card;
+  const mv = (id: string, date: string, amount: number): Movement =>
+    ({ id, cardId: 'v', kind: 'expense', amount, description: '', category: null, linkId: null, date, createdAt: '', updatedAt: '' }) as Movement;
+
+  it('suma las compras que van en el ciclo aunque no haya diferidos', () => {
+    const now = new Date(2026, 11, 12);
+    const movements = [mv('a', '2026-11-20', 100_000), mv('b', '2026-11-30', 80_000), mv('c', '2026-12-05', 20_000)];
+    // Pago del 10 de enero: corte del 25 de diciembre, ciclo 26 nov – 25 dic.
+    const due = paymentDue(visa, movements, new Date(2027, 0, 10), now);
+    expect(due.status).toBe('open');
+    const min = minimumPayment(visa, movements, due)!;
+    expect(min.purchases).toBe(100_000);
+    expect(min.amount).toBe(100_000);
+  });
+
+  it('no estima ciclos que aún no empiezan', () => {
+    const now = new Date(2026, 11, 12);
+    const due = paymentDue(visa, [mv('a', '2026-12-01', 50_000)], new Date(2027, 1, 10), now);
+    expect(minimumPayment(visa, [mv('a', '2026-12-01', 50_000)], due)).toBeNull();
+  });
+
+  it('con el extracto cortado y sin diferidos no muestra mínimo', () => {
+    const now = new Date(2026, 11, 28);
+    const movements = [mv('a', '2026-12-01', 50_000)];
+    const due = paymentDue(visa, movements, new Date(2027, 0, 10), now);
+    expect(due.status).not.toBe('open');
+    expect(minimumPayment(visa, movements, due)).toBeNull();
+  });
+});
+
+describe('tarjeta registrada después del corte', () => {
+  const gold = (created: string): Card =>
+    ({
+      id: 'g',
+      kind: 'credit',
+      name: 'Gold',
+      issuer: 'Banco',
+      last4: '',
+      photo: null,
+      photoPath: null,
+      color: 0,
+      baseBalance: 900_000,
+      credit: { limit: 5_000_000, cutDay: 10, payDay: 25, rateKind: 'EA', deferred: [{ id: 'r', label: 'Rediferido', installment: 120_000, total: 12, lastMonth: '2027-06' }] },
+      fee: { mode: 'fixed', amount: 38_000, threshold: 0 },
+      remindDays: 3,
+      order: 0,
+      createdAt: created,
+      updatedAt: created,
+    }) as unknown as Card;
+
+  it('no limita el mínimo a un extracto que Durgo no conoce', () => {
+    const card = gold('2026-12-12T10:00:00Z');
+    const due = paymentDue(card, [], new Date(2026, 11, 25), new Date(2026, 11, 12));
+    expect(due.estimated).toBe(true);
+    const min = minimumPayment(card, [], due)!;
+    expect(min.amount).toBe(158_000);
+  });
+
+  it('no muestra mínimo en fechas pasadas que no se conocen', () => {
+    const card = gold('2026-12-12T10:00:00Z');
+    const due = paymentDue(card, [], new Date(2026, 10, 25), new Date(2026, 11, 12));
+    expect(due.status).toBe('unknown');
+    expect(minimumPayment(card, [], due)).toBeNull();
+  });
+
+  it('el próximo pago abierto es el del ciclo actual', () => {
+    const card = gold('2026-12-12T10:00:00Z');
+    const m = { id: 'x', cardId: 'g', kind: 'expense', amount: 50_000, description: '', category: null, linkId: null, date: '2026-12-11', createdAt: '', updatedAt: '' } as Movement;
+    const due = openDue(card, [m], new Date(2026, 11, 12))!;
+    expect(due.pay.getMonth()).toBe(0);
+    expect(due.status).toBe('open');
+    expect(minimumPayment(card, [m], due)!.amount).toBe(120_000 + 50_000 + 38_000);
   });
 });

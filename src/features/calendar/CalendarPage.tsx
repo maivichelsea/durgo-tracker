@@ -3,8 +3,8 @@ import type { Card, Movement } from '../../data/types';
 import { Button, IconButton } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { Amount, EmptyState, PageHead } from '../../components/Page';
-import { dayLabel, fromISO, monthLabel, toISO, today } from '../../lib/dates';
-import { minimumPayment, monthEvents, type CalendarEvent } from '../../lib/finance';
+import { addDays, dayLabel, fromISO, monthLabel, prevOnDay, shortDate, toISO, today } from '../../lib/dates';
+import { cycleSpend, isLoan, minimumPayment, monthEvents, openDue, type CalendarEvent } from '../../lib/finance';
 import { downloadCalendar } from '../../lib/ics';
 import { sortedCards, useStore } from '../../store/useStore';
 import { href } from '../../app/router';
@@ -143,6 +143,8 @@ export function CalendarPage() {
         </section>
 
         <section className="cal-list" aria-label="Fechas del mes">
+          <NextEstimates cards={credit} movements={movements} now={now} />
+
           <div className="section__head">
             <h2>{day ? dayLabel(day) : 'Este mes'}</h2>
             {day && (
@@ -174,6 +176,51 @@ export function CalendarPage() {
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Lo que llevas en el ciclo de cada tarjeta y el mínimo estimado del pago que le corresponde,
+ * aunque el corte aún no llegue. Se ve en cualquier mes del calendario.
+ */
+function NextEstimates({ cards, movements, now }: { cards: Card[]; movements: Movement[]; now: Date }) {
+  const rows = cards
+    .filter((c) => !isLoan(c))
+    .flatMap((card) => {
+      const due = openDue(card, movements, now);
+      if (!due) return [];
+      const start = addDays(prevOnDay(card.credit!.cutDay, due.cut), 1);
+      const spent = cycleSpend(card.id, movements, start, due.cut);
+      return [{ card, due, spent, min: minimumPayment(card, movements, due) }];
+    })
+    .sort((a, b) => a.due.pay.getTime() - b.due.pay.getTime());
+  if (!rows.length) return null;
+  return (
+    <div className="next-est">
+      <div className="section__head">
+        <h2>Próximo pago (estimado)</h2>
+      </div>
+      <ul className="events">
+        {rows.map(({ card, due, spent, min }) => (
+          <li key={card.id}>
+            <a className="event" href={href({ name: 'cards', id: card.id })}>
+              <span className="event__date">
+                <span className="tnum">{due.pay.getDate()}</span>
+                <span className="event__mon">{shortDate(due.pay).split(' ')[1]}</span>
+              </span>
+              <CardSwatch card={card} />
+              <span className="event__text">
+                <span className="event__title">{card.name}</span>
+              </span>
+              <span className="next-est__amt">
+                <span className="muted small">Mínimo</span>
+                <Amount value={min?.amount ?? spent} />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

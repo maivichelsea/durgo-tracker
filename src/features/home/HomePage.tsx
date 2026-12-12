@@ -11,6 +11,7 @@ import { useUI } from '../../app/ui';
 import { CardSwatch } from '../movements/MovementSheet';
 import { MovementList } from '../movements/MovementList';
 import { DueTag } from '../cards/DueTag';
+import { SubscriptionsSection } from './SubscriptionsSection';
 
 export function HomePage() {
   const rawCards = useStore((s) => s.cards);
@@ -122,6 +123,8 @@ export function HomePage() {
               </ul>
             </Section>
           )}
+
+          <SubscriptionsSection cards={cards} movements={movements} />
 
           <Section
             title="Este mes"

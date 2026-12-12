@@ -1,4 +1,4 @@
-import type { Card, CardKind, CreditInfo, CustomCategory, HandlingFee, Movement, MovementKind } from '../data/types';
+import type { Card, CardKind, CreditInfo, CustomCategory, HandlingFee, Movement, MovementKind, Recurring } from '../data/types';
 
 /** Fila de public.cards tal como la guarda Supabase. */
 export interface CardRow {
@@ -129,6 +129,55 @@ export const rowToCategory = (r: CategoryRow): CustomCategory => ({
   label: r.label,
   icon: r.icon,
   tone: r.tone,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+/** Fila de public.recurring (suscripciones que se repiten cada mes). */
+export interface RecurringRow {
+  id: string;
+  card_id: string;
+  amount: number;
+  description: string;
+  category: string | null;
+  day: number;
+  start_month: string;
+  through_month: string;
+  active: boolean;
+  first_movement_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted: boolean;
+  synced_at?: string;
+}
+
+export const recurringToRow = (r: Recurring): RecurringRow => ({
+  id: r.id,
+  card_id: r.cardId,
+  amount: r.amount,
+  description: r.description,
+  category: r.category,
+  day: r.day,
+  start_month: r.startMonth,
+  through_month: r.throughMonth,
+  active: r.active,
+  first_movement_id: r.firstMovementId,
+  created_at: r.createdAt,
+  updated_at: r.updatedAt,
+  deleted: false,
+});
+
+export const rowToRecurring = (r: RecurringRow): Recurring => ({
+  id: r.id,
+  cardId: r.card_id,
+  amount: Number(r.amount),
+  description: r.description,
+  category: r.category,
+  day: r.day,
+  startMonth: r.start_month,
+  throughMonth: r.through_month,
+  active: r.active,
+  firstMovementId: r.first_movement_id,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

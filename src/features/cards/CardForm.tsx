@@ -12,6 +12,8 @@ import { useStore, type CardInput } from '../../store/useStore';
 import { useUI } from '../../app/ui';
 import { CardArt } from './CardArt';
 import { KIND_LABEL, SKINS } from './meta';
+import { LENDERS, lenderByName } from '../../data/lenders';
+import { LenderLogo } from '../../components/LenderLogo';
 
 interface Props {
   open: boolean;
@@ -33,7 +35,7 @@ const KINDS: { value: FormKind; label: string }[] = [
   { value: 'wallet', label: KIND_LABEL.wallet },
 ];
 /** Atajos para los créditos más comunes: llenan nombre y entidad. */
-const LOAN_PRESETS = ['Addi', 'Sistecrédito', 'Brilla', 'Solventa', 'Crédito rotativo', 'Adelanto de nómina'];
+const LOAN_PRESETS = LENDERS.map((l) => l.name);
 const REMIND = [0, 1, 2, 3, 5, 7];
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -283,12 +285,14 @@ function CardFormBody({ onClose, card, loan, onSaved }: Omit<Props, 'open'>) {
               {LOAN_PRESETS.map((n) => (
                 <Chip
                   key={n}
+                  className="chip--logo"
                   selected={d.name === n}
                   onClick={() => {
                     set('name', n);
                     if (!n.startsWith('Crédito') && !n.startsWith('Adelanto')) set('issuer', n);
                   }}
                 >
+                  <LenderLogo lender={lenderByName(n)} size={22} />
                   {n}
                 </Chip>
               ))}
