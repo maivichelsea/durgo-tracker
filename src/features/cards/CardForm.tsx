@@ -139,7 +139,8 @@ function CardFormBody({ onClose, card, loan, onSaved }: Omit<Props, 'open'>) {
   const isCredit = d.kind === 'credit';
   const isLoanDraft = isCredit && d.loan;
   const hasDigits = d.kind !== 'cash' && !isLoanDraft;
-  const hasFee = (d.kind === 'credit' && !isLoanDraft) || d.kind === 'debit';
+  // Cuota de manejo: solo tarjetas de crédito (débito, billeteras, efectivo y créditos no la tienen).
+  const hasFee = d.kind === 'credit' && !isLoanDraft;
   const rate = parseRate(d.rate);
   const conv = rate ? convertRate(rate, d.rateKind) : null;
   const available = isCredit && d.limit != null ? d.limit - (d.balance ?? 0) : null;

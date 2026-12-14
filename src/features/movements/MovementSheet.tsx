@@ -82,7 +82,8 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const [cardId, setCardId] = useState(initialCard);
   const [toId, setToId] = useState(isTransferEdit ? inLeg!.cardId : (askedTo ?? ''));
   // Un retiro es una transferencia hacia efectivo (con o sin comisión).
-  const initialAtm = isTransferEdit && (!!feeLeg || cards.find((c) => c.id === inLeg!.cardId)?.kind === 'cash');
+  // (Un avance con comisión hacia una cuenta no es retiro: el destino lo decide.)
+  const initialAtm = isTransferEdit && cards.find((c) => c.id === inLeg!.cardId)?.kind === 'cash';
   const [atm, setAtm] = useState(initialAtm);
   const [fee, setFee] = useState<number | null>(feeLeg?.amount ?? null);
   const [amount, setAmount] = useState<number | null>(isTransferEdit ? Math.abs(outLeg!.amount) : editing ? Math.abs(editing.amount) : null);
@@ -107,7 +108,11 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const pickedCard = card;
   const withInstallments = type === 'expense' && card?.kind === 'credit' && !!card.credit;
   const cash = cards.find((c) => c.kind === 'cash' && c.id !== cardId) ?? null;
-  const to = atm ? cash : (cards.find((c) => c.id === toId && c.id !== cardId) ?? null);
+  // Avance: sale de una tarjeta de crédito y llega como saldo a una cuenta (no es ingreso). Puede tener comisión.
+  const advance = type === 'transfer' && card?.kind === 'credit' && !isLoan(card);
+  const destinations = advance ? cards.filter((c) => c.id !== cardId && c.kind !== 'credit') : cards.filter((c) => c.id !== cardId);
+  const to = atm ? cash : (destinations.find((c) => c.id === toId) ?? (advance && !toId ? (destinations.find((c) => c.kind !== 'cash') ?? null) : null));
+  const withFee = type === 'transfer' && (atm || advance);
 
   /** Tipo real que se guarda. Un ingreso en tarjeta de crédito es una devolución o reembolso. */
   const kind: MovementKind = type === 'legacy' ? legacyKind! : type === 'in' ? (card?.kind === 'credit' ? 'refund' : 'income') : type;
@@ -158,7 +163,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
   const warning = (() => {
     if (!card || !amount) return null;
     const bal = balanceOf(card);
-    const out = amount + (type === 'transfer' && atm ? (fee ?? 0) : 0);
+    const out = amount + (withFee ? (fee ?? 0) : 0);
     if (card.kind === 'credit' && card.credit && card.credit.limit > 0) {
       const available = card.credit.limit - bal;
       if ((type === 'expense' || type === 'transfer') && out > available) return `Supera tu cupo disponible (${cop(Math.max(0, available))}).`;
@@ -178,7 +183,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     if (type === 'transfer' && !atm && !to) e.to = 'Elige a dónde va el dinero.';
     if (!amount) e.amount = 'Escribe el valor.';
     else if (amount > MAX) e.amount = 'El valor es demasiado alto. Revisa los ceros.';
-    if (type === 'transfer' && atm && fee && fee > MAX) e.fee = 'La comisión es demasiado alta.';
+    if (withFee && fee && fee > MAX) e.fee = 'La comisión es demasiado alta.';
     const max = toISO(addDays(new Date(), 366));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2000-01-01' || date > max) e.date = 'Elige una fecha válida (hasta un año adelante).';
     setErrors(e);
@@ -201,9 +206,12 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     const base = { description: desc, category: null, linkId, date };
     const firstId = store.addMovement({ ...base, cardId: from.id, kind: 'transfer', amount: -amountValue });
     store.addMovement({ ...base, cardId: dest!.id, kind: 'transfer', amount: amountValue });
-    if (atm && fee) store.addMovement({ cardId: from.id, kind: 'expense', amount: fee, description: 'Comisión cajero', category: 'fees', linkId, date });
-    const what = atm ? 'Retiro' : dest!.kind === 'credit' ? 'Pago' : 'Transferencia';
-    return { firstId, text: `${what} de ${cop(amountValue)}: ${from.name} → ${dest!.name}${atm && fee ? ` · comisión ${cop(fee)}` : ''}` };
+    const isAdvance = from.kind === 'credit' && !isLoan(from);
+    // La comisión es un gasto (Comisiones) en la cuenta de origen: en un avance, sube la deuda de la tarjeta.
+    if (withFee && fee)
+      store.addMovement({ cardId: from.id, kind: 'expense', amount: fee, description: isAdvance ? 'Comisión avance' : 'Comisión cajero', category: 'fees', linkId, date });
+    const what = isAdvance ? 'Avance' : atm ? 'Retiro' : dest!.kind === 'credit' ? 'Pago' : 'Transferencia';
+    return { firstId, text: `${what} de ${cop(amountValue)}: ${from.name} → ${dest!.name}${withFee && fee ? ` · comisión ${cop(fee)}` : ''}` };
   }
 
   function submit(ev: FormEvent) {
@@ -220,7 +228,7 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
     if (type === 'transfer') {
       const { firstId, text } = createTransfer(card, amount);
       toast({
-        text: editing ? 'Transferencia actualizada' : text,
+        text: editing ? (advance ? 'Avance actualizado' : 'Transferencia actualizada') : text,
         action: {
           label: 'Deshacer',
           run: () => {
@@ -379,20 +387,22 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
                 <input type="checkbox" checked={atm} onChange={(e) => setAtm(e.target.checked)} />
                 <span className="switch" aria-hidden="true" />
                 <span className="switch-row__text">
-                  <b>Retiro en cajero</b>
-                  <span>El dinero pasa a tu efectivo y puedes anotar la comisión.</span>
+                  <b>{advance ? 'Avance en cajero' : 'Retiro en cajero'}</b>
+                  <span>{advance ? 'El dinero pasa a tu efectivo.' : 'El dinero pasa a tu efectivo y puedes anotar la comisión.'}</span>
                 </span>
               </label>
 
               {!atm && (
                 <fieldset className="form__group">
-                  <legend className="field__label">Hacia</legend>
-                  <CardPicker cards={cards.filter((c) => c.id !== cardId)} value={to?.id ?? ''} onChange={(id) => {
+                  <legend className="field__label">{advance ? 'Cuenta donde llega' : 'Hacia'}</legend>
+                  <CardPicker cards={destinations} value={to?.id ?? ''} onChange={(id) => {
                       setToId(id);
                       setErrors({});
                     }} label="Hacia" />
                   {errors.to ? (
                     <p className="field__error">{errors.to}</p>
+                  ) : advance ? (
+                    to && <p className="field__hint">Llega como saldo a {to.name}. No cuenta como ingreso.</p>
                   ) : (
                     to?.kind === 'credit' && <p className="field__hint">Pago a {to.name}: baja la deuda y cubre el extracto. No cuenta como gasto.</p>
                   )}
@@ -439,8 +449,12 @@ function MovementSheetBody({ state, onClose }: { state: MovementSheetState; onCl
             </Field>
           )}
 
-          {type === 'transfer' && atm && (
-            <Field label="Comisión del cajero (opcional)" error={errors.fee} hint="Se registra como gasto en la categoría Comisiones.">
+          {withFee && (
+            <Field
+              label={advance ? 'Comisión del avance (opcional)' : 'Comisión del cajero (opcional)'}
+              error={errors.fee}
+              hint={advance ? 'Se suma a la deuda de la tarjeta y queda como gasto en Comisiones.' : 'Se registra como gasto en la categoría Comisiones.'}
+            >
               {(id) => <MoneyInput id={id} value={fee} onChange={setFee} />}
             </Field>
           )}
@@ -574,7 +588,7 @@ function hintFor(type: UIType, card: Card, kind: MovementKind) {
   const credit = card.kind === 'credit';
   if (type === 'expense') return credit ? (isLoan(card) ? 'Sube la deuda del crédito.' : 'Sube la deuda de la tarjeta.') : 'Baja el saldo y cuenta como gasto del mes.';
   if (type === 'in') return credit ? 'Devolución o reembolso: baja la deuda y descuenta de tus gastos.' : 'Sube el saldo y cuenta como ingreso del mes.';
-  if (type === 'transfer') return credit ? 'Sale de la tarjeta de crédito (avance): sube la deuda.' : 'Mueve dinero entre tus cuentas y tarjetas. No es gasto ni ingreso.';
+  if (type === 'transfer') return credit ? 'Avance: sube la deuda de la tarjeta y el dinero llega a tu cuenta como saldo, no como ingreso.' : 'Mueve dinero entre tus cuentas y tarjetas. No es gasto ni ingreso.';
   if (kind === 'adjust') return 'Corrección de saldo. Puedes cambiar el valor o la fecha.';
   return 'Movimiento registrado con la versión anterior. Puedes cambiar el valor o la fecha.';
 }

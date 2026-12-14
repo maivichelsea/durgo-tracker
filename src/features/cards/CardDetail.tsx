@@ -83,7 +83,7 @@ export function CardDetail({ card, onBack }: Props) {
 
       {isCredit ? <CreditSummary card={card} debt={balance} movements={all} cards={cards} /> : <BalanceSummary card={card} balance={balance} />}
 
-      <div className="quick quick--2">
+      <div className={`quick ${isCredit && !isLoan(card) ? 'quick--3' : 'quick--2'}`}>
         <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'expense' })}>
           <Icon name="arrowUpRight" size={16} />
           {isLoan(card) ? 'Compra' : 'Gasto'}
@@ -98,6 +98,13 @@ export function CardDetail({ card, onBack }: Props) {
           <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'income' })}>
             <Icon name="arrowDownLeft" size={16} />
             Ingreso
+          </Button>
+        )}
+        {isCredit && !isLoan(card) && (
+          // Avance: sale de la tarjeta hacia una cuenta (o efectivo), con su comisión.
+          <Button variant="secondary" onClick={() => openMovement({ cardId: card.id, kind: 'transfer' })}>
+            <Icon name="cash" size={16} />
+            Avance
           </Button>
         )}
       </div>

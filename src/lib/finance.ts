@@ -80,7 +80,8 @@ export type FeeStatus =
 /** Estado de la cuota de manejo para el ciclo actual. */
 export function feeStatus(card: Card, movements: Movement[], now = new Date()): FeeStatus {
   const { fee } = card;
-  if (fee.mode === 'none' || fee.amount <= 0) return { state: 'none' };
+  // Solo las tarjetas de crédito tienen cuota de manejo (datos viejos de débito se ignoran).
+  if (card.kind !== 'credit' || card.credit?.type === 'loan' || fee.mode === 'none' || fee.amount <= 0) return { state: 'none' };
   if (fee.mode === 'fixed') return { state: 'charged', amount: fee.amount };
 
   // Sin fecha de corte (débito, billetera) el ciclo es el mes calendario.
